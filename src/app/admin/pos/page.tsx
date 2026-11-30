@@ -99,6 +99,7 @@ export default function AdminPOSPage() {
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
+  const [mobileTab, setMobileTab] = useState<"cart" | "catalog">("cart");
 
   // Variant Selection Modal (when clicking a multi-variant product from catalog)
   const [variantPickerProduct, setVariantPickerProduct] = useState<any | null>(null);
@@ -597,9 +598,38 @@ export default function AdminPOSPage() {
       </header>
 
       {/* Main Split Layout: Left Cart / Bill, Right Catalog & Quick Pick */}
-      <main className="max-w-7xl mx-auto w-full p-4 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Column: POS Cart & Checkout Terminal (7 cols) */}
-        <section className="lg:col-span-7 flex flex-col gap-4">
+      <main className="max-w-7xl mx-auto w-full p-4 flex-1">
+        {/* Mobile View Tab Switcher */}
+        <div className="lg:hidden flex items-center bg-white p-1 rounded-2xl border border-slate-200 shadow-sm mb-4">
+          <button
+            type="button"
+            onClick={() => setMobileTab("cart")}
+            className={`flex-1 py-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition ${
+              mobileTab === "cart"
+                ? "bg-indigo-600 text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Receipt className="w-3.5 h-3.5" />
+            <span>Current Bill ({cart.reduce((s, i) => s + i.quantity, 0)})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("catalog")}
+            className={`flex-1 py-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition ${
+              mobileTab === "catalog"
+                ? "bg-indigo-600 text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Shirt className="w-3.5 h-3.5" />
+            <span>Browse Products ({filteredCatalog.length})</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left Column: POS Cart & Checkout Terminal (7 cols) */}
+          <section className={`lg:col-span-7 flex flex-col gap-4 ${mobileTab === "cart" ? "flex" : "hidden lg:flex"}`}>
           {/* Cart Items Card */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col flex-1 overflow-hidden">
             {/* Cart Header */}
@@ -1009,7 +1039,7 @@ export default function AdminPOSPage() {
         </section>
 
         {/* Right Column: Catalog Quick Browse & Barcode Lookup (5 cols) */}
-        <section className="lg:col-span-5 flex flex-col gap-4">
+        <section className={`lg:col-span-5 flex flex-col gap-4 ${mobileTab === "catalog" ? "flex" : "hidden lg:flex"}`}>
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col flex-1">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -1121,6 +1151,7 @@ export default function AdminPOSPage() {
             </div>
           </div>
         </section>
+        </div>
       </main>
 
       {/* Variant Picker Drawer Modal */}
