@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   Receipt,
   Search,
@@ -17,6 +18,7 @@ import {
   Filter,
   ChevronLeft,
   ChevronRight,
+  Users,
 } from "lucide-react";
 import PaymentBillModal, { BillOrderData } from "@/components/PaymentBillModal";
 
@@ -131,13 +133,23 @@ export default function AdminOrdersPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => fetchOrders()}
-          className="flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold shadow-sm transition"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/admin/customers"
+            className="flex items-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold shadow-xs transition"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Customers & User Orders</span>
+          </Link>
+
+          <button
+            onClick={() => fetchOrders()}
+            className="flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {/* Summary KPI Cards */}
@@ -266,11 +278,17 @@ export default function AdminOrdersPage() {
                       </span>
                     </td>
                     <td className="px-5 py-3.5 text-slate-800">
-                      <span className="font-semibold block">
+                      <Link
+                        href={`/admin/customers?search=${encodeURIComponent(
+                          order.customerPhone || (order.customerName !== "Walk-in Customer" ? order.customerName : "") || ""
+                        )}`}
+                        className="font-semibold block hover:text-indigo-600 hover:underline transition"
+                        title="View customer user profile & orders"
+                      >
                         {order.customerName || "Walk-in Customer"}
-                      </span>
+                      </Link>
                       {order.customerPhone && (
-                        <span className="text-[10px] text-slate-400">
+                        <span className="text-[10px] text-slate-400 font-mono">
                           {order.customerPhone}
                         </span>
                       )}

@@ -73,6 +73,17 @@ export default function BarcodeScannerModal({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const scanIntervalRef = useRef<any>(null);
 
+  // Ensure stream is attached whenever camera becomes active and video element mounts
+  useEffect(() => {
+    if (isCameraActive && videoRef.current && streamRef.current) {
+      const video = videoRef.current;
+      video.srcObject = streamRef.current;
+      video.play().catch((err) => {
+        console.warn("Camera video playback error:", err);
+      });
+    }
+  }, [isCameraActive]);
+
   // Focus input automatically when modal opens
   useEffect(() => {
     if (isOpen) {
@@ -101,16 +112,31 @@ export default function BarcodeScannerModal({
         throw new Error("Camera not supported on this browser or connection.");
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+        });
+      } catch (err) {
+        // Fallback to basic video constraint if environment facingMode fails
+        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      }
 
       streamRef.current = stream;
+      setIsCameraActive(true);
+
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+        try {
+          await videoRef.current.play();
+        } catch (playErr) {
+          console.warn("Video play error:", playErr);
+        }
       }
-      setIsCameraActive(true);
 
       // Start BarcodeDetector loop if supported by browser
       if ("BarcodeDetector" in window) {
@@ -119,7 +145,7 @@ export default function BarcodeScannerModal({
         });
 
         scanIntervalRef.current = setInterval(async () => {
-          if (videoRef.current && videoRef.current.readyState === 4) {
+          if (videoRef.current && videoRef.current.readyState >= 2) {
             try {
               const barcodes = await barcodeDetector.detect(videoRef.current);
               if (barcodes && barcodes.length > 0) {
@@ -279,8 +305,12 @@ export default function BarcodeScannerModal({
             <div className="relative rounded-2xl overflow-hidden bg-black border-2 border-indigo-600 aspect-video flex items-center justify-center shadow-inner">
               <video
                 ref={videoRef}
+                autoPlay
                 playsInline
                 muted
+                onLoadedMetadata={() => {
+                  videoRef.current?.play().catch(() => {});
+                }}
                 className="w-full h-full object-cover"
               />
               {/* Scan Reticle & Line Animation */}

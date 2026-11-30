@@ -57,6 +57,14 @@ export default function MobileScannerPage() {
     };
   }, [sessionId]);
 
+  // Ensure video element plays stream as soon as active
+  useEffect(() => {
+    if (isCameraActive && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [isCameraActive]);
+
   const startCamera = async () => {
     setCameraError(null);
     try {
@@ -64,20 +72,30 @@ export default function MobileScannerPage() {
         throw new Error("Camera not accessible on this device.");
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+        });
+      } catch (e) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      }
 
       streamRef.current = stream;
+      setIsCameraActive(true);
+
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+        try {
+          await videoRef.current.play();
+        } catch (playErr) {
+          console.warn("Video play error:", playErr);
+        }
       }
-      setIsCameraActive(true);
 
       // Start BarcodeDetector loop if supported
       if ("BarcodeDetector" in window) {
@@ -222,8 +240,12 @@ export default function MobileScannerPage() {
         <div className="flex-1 relative bg-black flex items-center justify-center">
           <video
             ref={videoRef}
+            autoPlay
             playsInline
             muted
+            onLoadedMetadata={() => {
+              videoRef.current?.play().catch(() => {});
+            }}
             className="w-full h-full object-cover"
           />
 

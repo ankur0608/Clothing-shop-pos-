@@ -16,6 +16,7 @@ import {
   Receipt,
   RotateCcw,
   Barcode,
+  Users,
 } from "lucide-react";
 
 interface AdminSidebarProps {
@@ -62,6 +63,11 @@ export default function AdminSidebar({ admin }: AdminSidebarProps) {
       label: "Sales & Invoices",
       href: "/admin/orders",
       icon: Receipt,
+    },
+    {
+      label: "Customers & Orders",
+      href: "/admin/customers",
+      icon: Users,
     },
     {
       label: "Returns & Exchanges",
