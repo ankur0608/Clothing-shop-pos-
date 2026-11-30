@@ -68,6 +68,7 @@ export default function BarcodeScannerModal({
   // Camera State
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [detectorStatus, setDetectorStatus] = useState<"checking" | "supported" | "unsupported">("checking");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -140,26 +141,42 @@ export default function BarcodeScannerModal({
 
       // Start BarcodeDetector loop if supported by browser
       if ("BarcodeDetector" in window) {
-        const barcodeDetector = new (window as any).BarcodeDetector({
-          formats: ["code_128", "ean_13", "ean_8", "upc_a", "upc_e", "qr_code", "code_39"],
-        });
+        try {
+          const supported = await (window as any).BarcodeDetector.getSupportedFormats();
+          const targetFormats = ["code_128", "ean_13", "ean_8", "upc_a", "upc_e", "qr_code", "code_39"];
+          const formatsToUse = targetFormats.filter((f) => supported.includes(f));
 
-        scanIntervalRef.current = setInterval(async () => {
-          if (videoRef.current && videoRef.current.readyState >= 2) {
-            try {
-              const barcodes = await barcodeDetector.detect(videoRef.current);
-              if (barcodes && barcodes.length > 0) {
-                const detectedCode = barcodes[0].rawValue;
-                if (detectedCode) {
-                  stopCamera();
-                  handleLookup(detectedCode);
+          if (formatsToUse.length === 0) {
+            setDetectorStatus("unsupported");
+          } else {
+            setDetectorStatus("supported");
+            const barcodeDetector = new (window as any).BarcodeDetector({
+              formats: formatsToUse,
+            });
+
+            scanIntervalRef.current = setInterval(async () => {
+              if (videoRef.current && videoRef.current.readyState >= 2) {
+                try {
+                  const barcodes = await barcodeDetector.detect(videoRef.current);
+                  if (barcodes && barcodes.length > 0) {
+                    const detectedCode = barcodes[0].rawValue?.trim();
+                    if (detectedCode) {
+                      stopCamera();
+                      handleLookup(detectedCode);
+                    }
+                  }
+                } catch (err) {
+                  // Ignore single frame detect error
                 }
               }
-            } catch (err) {
-              // Ignore single frame detect error
-            }
+            }, 250);
           }
-        }, 300);
+        } catch (detectorErr) {
+          console.warn("BarcodeDetector initialization failed:", detectorErr);
+          setDetectorStatus("unsupported");
+        }
+      } else {
+        setDetectorStatus("unsupported");
       }
     } catch (err: any) {
       console.warn("Camera access failed:", err);
@@ -329,6 +346,26 @@ export default function BarcodeScannerModal({
                   Point camera at product barcode
                 </p>
               </div>
+            </div>
+          )}
+
+          {/* Camera Scan Guidance & Detection Status */}
+          {isCameraActive && detectorStatus === "unsupported" && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2.5 animate-in fade-in">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Live Camera Barcode Auto-Detect Unavailable in this Browser</p>
+                <p className="text-[11px] text-amber-800 mt-0.5">
+                  Your phone browser does not support the native 1D barcode scanner API. You can simply type the code (e.g. <strong className="font-mono text-indigo-700">MEN-TES-8600-NAV-XL</strong>) in the box above and tap <strong>Lookup</strong> to add it instantly!
+                </p>
+              </div>
+            </div>
+          )}
+
+          {isCameraActive && detectorStatus === "supported" && (
+            <div className="p-2.5 bg-indigo-50/70 border border-indigo-100 rounded-xl text-[11px] text-indigo-900 flex flex-col sm:flex-row sm:items-center justify-between gap-1 animate-in fade-in">
+              <span>⚡ Align the barcode lines within the box.</span>
+              <span className="text-[10px] text-indigo-600 font-medium">Tip: Screen glare & pixel flicker reduce accuracy. Printed tags scan best.</span>
             </div>
           )}
 
