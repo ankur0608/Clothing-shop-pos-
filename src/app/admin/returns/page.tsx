@@ -27,6 +27,8 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import RefreshButton from "@/components/RefreshButton";
+import { fetchWithAdminCache, invalidateAdminCache } from "@/lib/admin-cache";
 
 interface OrderItem {
   id: string;
@@ -128,14 +130,19 @@ export default function ReturnsExchangesPage() {
   });
 
   // Fetch orders
-  const fetchOrders = async () => {
+  const fetchOrders = async (force = false) => {
     try {
       setLoadingOrders(true);
-      const res = await fetch("/api/admin/orders?limit=100");
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.orders)) {
-        setOrders(data.orders);
-      }
+      const list = await fetchWithAdminCache<Order[]>(
+        "returns:orders",
+        async () => {
+          const res = await fetch("/api/admin/orders?limit=100");
+          const data = await res.json();
+          return res.ok && Array.isArray(data.orders) ? data.orders : [];
+        },
+        { force }
+      );
+      setOrders(list);
     } catch (err) {
       console.error("Failed to fetch orders:", err);
     } finally {
@@ -144,7 +151,7 @@ export default function ReturnsExchangesPage() {
   };
 
   // Fetch returns
-  const fetchReturns = async (targetPage = returnPage) => {
+  const fetchReturns = async (targetPage = returnPage, force = false) => {
     try {
       setLoadingReturns(true);
       const params = new URLSearchParams();
@@ -152,9 +159,18 @@ export default function ReturnsExchangesPage() {
       if (historyCondition) params.set("condition", historyCondition);
       params.set("page", String(targetPage));
       params.set("limit", "20");
-      const res = await fetch(`/api/admin/returns?${params.toString()}`);
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.returns)) {
+      const queryStr = params.toString();
+      const data = await fetchWithAdminCache<any>(
+        `returns:list:${queryStr}`,
+        async () => {
+          const res = await fetch(`/api/admin/returns?${queryStr}`);
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "Failed to fetch returns");
+          return json;
+        },
+        { force }
+      );
+      if (Array.isArray(data.returns)) {
         setReturnsList(data.returns);
         if (data.stats) {
           setStats(data.stats);
@@ -266,8 +282,13 @@ export default function ReturnsExchangesPage() {
 
       // Close modal
       setModalItem(null);
+      invalidateAdminCache("returns");
+      invalidateAdminCache("orders");
+      invalidateAdminCache("products");
+      invalidateAdminCache("dashboard");
+      invalidateAdminCache("customers");
       // Refresh returns list & orders
-      await fetchReturns();
+      await Promise.all([fetchReturns(returnPage, true), fetchOrders(true)]);
       // Show confirmation slip
       if (data.return) {
         setSlipReturn({
@@ -307,16 +328,13 @@ export default function ReturnsExchangesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
+          <RefreshButton
             onClick={() => {
-              fetchOrders();
-              fetchReturns();
+              fetchOrders(true);
+              fetchReturns(returnPage, true);
             }}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold shadow-xs transition"
-          >
-            <RefreshCw className="w-4 h-4 text-slate-400" />
-            <span>Refresh</span>
-          </button>
+            loading={loadingOrders || loadingReturns}
+          />
           <Link
             href="/admin/pos"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-100 transition"

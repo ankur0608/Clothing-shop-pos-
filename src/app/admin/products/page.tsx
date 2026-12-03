@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Shirt,
   Plus,
@@ -34,6 +35,8 @@ import { generateRetailBarcode } from "@/lib/barcode";
 import BarcodeRenderer from "@/components/BarcodeRenderer";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import BarcodeLabelModal from "@/components/BarcodeLabelModal";
+import RefreshButton from "@/components/RefreshButton";
+import { fetchWithAdminCache, invalidateAdminCache } from "@/lib/admin-cache";
 
 export interface ProductVariant {
   id?: string;
@@ -80,7 +83,9 @@ const PRESET_COLORS: { name: string; hex: string }[] = [
   { name: "Maroon", hex: "#881337" },
 ];
 
-export default function AdminProductsPage() {
+function AdminProductsContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +111,35 @@ export default function AdminProductsPage() {
   const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
   const [labelProduct, setLabelProduct] = useState<any | null>(null);
   const [isLabelModalOpen, setIsLabelModalOpen] = useState(false);
+
+  // Success & Delete Confirmation Modal States
+  const [successModal, setSuccessModal] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    const status = searchParams.get("status");
+    const productName = searchParams.get("name");
+    if (status === "created" || status === "updated") {
+      setSuccessModal({
+        title:
+          status === "updated"
+            ? "Product Updated Successfully"
+            : "Product Created Successfully",
+        message: productName
+          ? `"${productName}" has been ${
+              status === "updated" ? "updated" : "added to your store inventory"
+            }.`
+          : `Your product has been ${
+              status === "updated" ? "updated" : "added to your store inventory"
+            }.`,
+      });
+      router.replace("/admin/products", { scroll: false });
+    }
+  }, [searchParams, router]);
 
   const openLabelModal = (prod: any, variant?: any) => {
     setLabelProduct({
@@ -156,7 +190,7 @@ export default function AdminProductsPage() {
   const [comboMakerPrice, setComboMakerPrice] = useState<string>("");
   const [comboMakerStock, setComboMakerStock] = useState<string>("");
 
-  const fetchProducts = async () => {
+  const fetchProducts = async (force = false) => {
     try {
       setLoading(true);
       setError(null);
@@ -165,10 +199,19 @@ export default function AdminProductsPage() {
       if (selectedCategory) params.set("category", selectedCategory);
       if (selectedSizeFilter) params.set("size", selectedSizeFilter);
 
-      const res = await fetch(`/api/admin/products?${params.toString()}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load products");
-      setProducts(Array.isArray(data.products) ? data.products : []);
+      const queryStr = params.toString();
+      const cacheKey = `products:${queryStr || "all"}`;
+      const list = await fetchWithAdminCache<Product[]>(
+        cacheKey,
+        async () => {
+          const res = await fetch(`/api/admin/products?${queryStr}`);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Failed to load products");
+          return Array.isArray(data.products) ? data.products : [];
+        },
+        { force }
+      );
+      setProducts(list);
     } catch (err: any) {
       console.error("Products load error:", err);
       setError(err.message || "Failed to load products");
@@ -281,10 +324,10 @@ export default function AdminProductsPage() {
 
   const handleEditFromView = () => {
     if (!viewingProduct) return;
-    const prod = viewingProduct;
+    const prodId = viewingProduct.id;
     setIsViewModalOpen(false);
     setViewingProduct(null);
-    openEditModal(prod);
+    router.push(`/admin/products/new?edit=${prodId}`);
   };
 
   const generateSku = () => {
@@ -490,6 +533,8 @@ export default function AdminProductsPage() {
       });
       if (!res.ok) throw new Error("Failed to update status");
 
+      invalidateAdminCache("products");
+      invalidateAdminCache("barcodes");
       setProducts((prev) =>
         prev.map((p) => (p.id === product.id ? { ...p, isActive: nextActive } : p))
       );
@@ -498,16 +543,28 @@ export default function AdminProductsPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this product and all its variants?")) return;
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
     try {
-      const res = await fetch(`/api/admin/products/${id}`, {
+      setDeleting(true);
+      const res = await fetch(`/api/admin/products/${target.id}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error("Failed to delete product");
-      setProducts((prev) => prev.filter((p) => p.id !== id));
+      invalidateAdminCache("products");
+      invalidateAdminCache("barcodes");
+      invalidateAdminCache("dashboard");
+      setProducts((prev) => prev.filter((p) => p.id !== target.id));
+      setDeleteTarget(null);
+      setSuccessModal({
+        title: "Product Deleted",
+        message: `"${target.name}" and its variants have been removed from your inventory.`,
+      });
     } catch (err: any) {
       alert("Error: " + err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -627,6 +684,8 @@ export default function AdminProductsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <RefreshButton onClick={() => fetchProducts(true)} loading={loading} />
+
           <button
             onClick={() => setIsScannerModalOpen(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-semibold transition cursor-pointer"
@@ -879,15 +938,15 @@ export default function AdminProductsPage() {
                             >
                               <Eye className="w-4 h-4" />
                             </button>
-                            <button
-                              onClick={() => openEditModal(item)}
+                            <Link
+                              href={`/admin/products/new?edit=${item.id}`}
                               className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
                               title="Edit product & variant prices"
                             >
                               <Pencil className="w-4 h-4" />
-                            </button>
+                            </Link>
                             <button
-                              onClick={() => handleDelete(item.id)}
+                              onClick={() => setDeleteTarget(item)}
                               className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
                               title="Delete product"
                             >
@@ -1976,16 +2035,6 @@ export default function AdminProductsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsViewModalOpen(false);
-                    setViewingProduct(null);
-                  }}
-                  className="flex-1 xs:flex-none px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
                   onClick={handleEditFromView}
                   className="flex-1 xs:flex-none px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
@@ -2018,6 +2067,103 @@ export default function AdminProductsPage() {
         onClose={() => setIsLabelModalOpen(false)}
         product={labelProduct}
       />
+
+      {/* Success Modal (Create / Update / Delete) */}
+      {successModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="p-6 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 mx-auto flex items-center justify-center">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-lg font-extrabold text-slate-900">
+                  {successModal.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                  {successModal.message}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSuccessModal(null)}
+                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="p-6 space-y-4">
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-6 h-6" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
+                    Delete Product?
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                    Are you sure you want to delete{" "}
+                    <span className="font-bold text-slate-800">{deleteTarget.name}</span>{" "}
+                    (<span className="font-mono text-xs">{deleteTarget.sku}</span>)? All size &amp; colour variants will be permanently removed.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  disabled={deleting}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={deleting}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer disabled:opacity-60"
+                >
+                  {deleting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Deleting...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-4 h-4" />
+                      <span>Yes, Delete</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+export default function AdminProductsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-12 flex flex-col items-center justify-center gap-3 text-slate-400">
+          <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
+          <p className="text-xs">Loading products...</p>
+        </div>
+      }
+    >
+      <AdminProductsContent />
+    </Suspense>
   );
 }

@@ -10,8 +10,11 @@ import {
   Copy,
   Check,
   Plus,
+  SlidersHorizontal,
 } from "lucide-react";
 import BarcodeRenderer from "@/components/BarcodeRenderer";
+import RefreshButton from "@/components/RefreshButton";
+import { fetchWithAdminCache } from "@/lib/admin-cache";
 
 interface VariantItem {
   id: string;
@@ -56,6 +59,7 @@ export default function BarcodeLabelsPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [copiesById, setCopiesById] = useState<Record<string, number>>({});
   const [bulkCopiesInput, setBulkCopiesInput] = useState<string>("5");
+  const [mobileTab, setMobileTab] = useState<"labels" | "settings">("labels");
 
   // Print settings
   const [labelSize, setLabelSize] = useState<"50x25" | "50x30" | "38x25" | "60x40" | "40x20">("50x25");
@@ -66,14 +70,20 @@ export default function BarcodeLabelsPage() {
   const [printMode, setPrintMode] = useState<"selected" | "all_ready">("selected");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const fetchProducts = async () => {
+  const fetchProducts = async (force = false) => {
     try {
       setLoading(true);
-      const res = await fetch("/api/admin/products");
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.products)) {
-        setProducts(data.products);
-      }
+      const list = await fetchWithAdminCache<Product[]>(
+        "barcodes:products",
+        async () => {
+          const res = await fetch("/api/admin/products");
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Failed to load products");
+          return Array.isArray(data.products) ? data.products : [];
+        },
+        { force }
+      );
+      setProducts(list);
     } catch (err) {
       console.error("Failed to load products for barcodes:", err);
     } finally {
@@ -246,7 +256,7 @@ export default function BarcodeLabelsPage() {
   };
 
   return (
-    <div className="w-full max-w-6xl space-y-5 font-sans pb-10">
+    <div className="w-full max-w-6xl space-y-3 sm:space-y-5 font-sans pb-20 lg:pb-10">
       {/* Printable Sheet (ONLY barcode + code, no other text or names) */}
       <div
         id="printable-barcode-sheet"
@@ -314,13 +324,13 @@ export default function BarcodeLabelsPage() {
       </div>
 
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 print:hidden">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-[11px] font-bold text-indigo-700 uppercase tracking-wider mb-1">
+          <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-[11px] font-bold text-indigo-700 uppercase tracking-wider mb-1">
             <BarcodeIcon className="w-3.5 h-3.5" />
             <span>Barcode Labels</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+          <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">
             Barcode Labels
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
@@ -329,17 +339,10 @@ export default function BarcodeLabelsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={fetchProducts}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold shadow-xs transition cursor-pointer"
-          >
-            <RefreshCw className="w-4 h-4 text-slate-400" />
-            <span>Refresh</span>
-          </button>
+          <RefreshButton onClick={() => fetchProducts(true)} loading={loading} />
           <Link
             href="/admin/products/new"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
           >
             <Plus className="w-4 h-4" />
             <span>Add Product</span>
@@ -347,27 +350,62 @@ export default function BarcodeLabelsPage() {
         </div>
       </div>
 
+      {/* Mobile View Tab Switcher */}
+      <div className="lg:hidden flex items-center bg-white p-1 rounded-2xl border border-slate-200 shadow-xs print:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileTab("labels")}
+          className={`flex-1 py-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            mobileTab === "labels"
+              ? "bg-indigo-600 text-white shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          <BarcodeIcon className="w-3.5 h-3.5" />
+          <span>Choose Labels ({filteredVariants.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab("settings")}
+          className={`flex-1 py-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            mobileTab === "settings"
+              ? "bg-indigo-600 text-white shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span>Print Settings ({totalSelectedLabels})</span>
+        </button>
+      </div>
+
       {/* Main 2-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start print:hidden">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start print:hidden">
         {/* Left Column: Choose labels */}
-        <div className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Choose labels</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Only active variants with a barcode are listed.
-            </p>
+        <div className={`lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-6 shadow-xs space-y-3 sm:space-y-4 ${mobileTab === "labels" ? "block" : "hidden lg:block"}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">Choose labels</h2>
+              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+                Only active variants with a barcode are listed.
+              </p>
+            </div>
+            {selectedVariants.length > 0 && (
+              <span className="lg:hidden text-[11px] font-bold bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full border border-indigo-100 shrink-0">
+                {selectedVariants.length} selected
+              </span>
+            )}
           </div>
 
           {/* Search + Filter */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-3">
             <div className="sm:col-span-8 relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search product, size, colour or barcode"
-                className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50/60 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 transition"
+                className="w-full pl-9 pr-3 py-2 sm:py-2.5 bg-slate-50/60 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 transition"
               />
             </div>
 
@@ -375,7 +413,7 @@ export default function BarcodeLabelsPage() {
               <select
                 value={variantFilter}
                 onChange={(e) => setVariantFilter(e.target.value as any)}
-                className="w-full px-3.5 py-2.5 bg-slate-50/60 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:border-indigo-600 transition"
+                className="w-full px-3 py-2 sm:py-2.5 bg-slate-50/60 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:border-indigo-600 transition"
               >
                 <option value="ready">All ready variants</option>
                 <option value="in_stock">In stock only</option>
@@ -385,48 +423,49 @@ export default function BarcodeLabelsPage() {
           </div>
 
           {/* Selection Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={handleSelectVisible}
-              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+              className="px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] sm:text-xs font-semibold transition cursor-pointer truncate"
             >
               Select visible
             </button>
             <button
               type="button"
               onClick={handleSelectAllReady}
-              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+              className="px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] sm:text-xs font-semibold transition cursor-pointer truncate"
             >
-              Select all ready
+              Select all
             </button>
             <button
               type="button"
               onClick={handleClearSelection}
-              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+              className="px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] sm:text-xs font-semibold transition cursor-pointer truncate"
             >
-              Clear selection
+              Clear
             </button>
           </div>
 
           {/* Copies per variant */}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <span className="text-xs text-slate-500 font-medium mr-1">
-              Copies per variant:
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5">
+            <span className="text-[11px] sm:text-xs text-slate-500 font-medium">
+              <span className="sm:hidden">Copies:</span>
+              <span className="hidden sm:inline">Copies per variant:</span>
             </span>
             <button
               type="button"
               onClick={handleSetOneEach}
-              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+              className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] sm:text-xs font-semibold transition cursor-pointer"
             >
               1 each
             </button>
             <button
               type="button"
               onClick={handleUseStockQty}
-              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+              className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] sm:text-xs font-semibold transition cursor-pointer"
             >
-              Use stock qty
+              Stock qty
             </button>
             <input
               type="number"
@@ -434,12 +473,12 @@ export default function BarcodeLabelsPage() {
               max={200}
               value={bulkCopiesInput}
               onChange={(e) => setBulkCopiesInput(e.target.value)}
-              className="w-16 px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-center font-semibold text-slate-900 focus:outline-none focus:border-indigo-600"
+              className="w-12 sm:w-16 px-2 py-1 sm:py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-center font-semibold text-slate-900 focus:outline-none focus:border-indigo-600"
             />
             <button
               type="button"
               onClick={handleApplyBulkCopies}
-              className="px-3.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition cursor-pointer"
+              className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-semibold transition cursor-pointer"
             >
               Apply
             </button>
@@ -447,11 +486,11 @@ export default function BarcodeLabelsPage() {
 
           {/* Variant List */}
           {loading ? (
-            <div className="py-12 text-center text-xs text-slate-400">
+            <div className="py-10 text-center text-xs text-slate-400">
               Loading variants...
             </div>
           ) : filteredVariants.length === 0 ? (
-            <div className="py-12 text-center border border-dashed border-slate-200 rounded-2xl bg-slate-50/40">
+            <div className="py-10 text-center border border-dashed border-slate-200 rounded-2xl bg-slate-50/40">
               <p className="text-sm font-bold text-slate-800">
                 No printable labels found
               </p>
@@ -460,42 +499,42 @@ export default function BarcodeLabelsPage() {
               </p>
             </div>
           ) : (
-            <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100">
+            <div className="border border-slate-200 rounded-xl overflow-y-auto max-h-[46vh] sm:max-h-[540px] divide-y divide-slate-100">
               {filteredVariants.map((v) => {
                 const isChecked = selectedIds.includes(v.id);
                 const copies = getCopies(v.id);
                 return (
                   <div
                     key={v.id}
-                    className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
+                    className={`p-2.5 sm:p-3.5 flex items-center justify-between gap-2 sm:gap-3 transition ${
                       isChecked ? "bg-indigo-50/50" : "hover:bg-slate-50/70"
                     }`}
                   >
-                    <label className="flex items-start sm:items-center gap-3 cursor-pointer min-w-0 flex-1">
+                    <label className="flex items-center gap-2.5 sm:gap-3 cursor-pointer min-w-0 flex-1">
                       <input
                         type="checkbox"
                         checked={isChecked}
                         disabled={!v.hasBarcode}
                         onChange={() => toggleSelect(v.id)}
-                        className="mt-1 sm:mt-0 w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500 cursor-pointer"
+                        className="w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500 cursor-pointer shrink-0"
                       />
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
                           {v.productName}{" "}
                           <span className="font-medium text-slate-500">
                             · {v.color} / {v.size}
                           </span>
                         </p>
-                        <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-0.5 text-[10px] sm:text-[11px] text-slate-500">
                           <span className="font-mono font-semibold text-indigo-700">
                             {v.barcode || "No barcode"}
                           </span>
-                          <span>· Stock: {v.stock} pcs</span>
+                          <span>· {v.stock} pcs</span>
                         </div>
                       </div>
                     </label>
 
-                    <div className="flex items-center gap-2 shrink-0 pl-7 sm:pl-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleCopyCode(v.id, v.barcode)}
@@ -509,18 +548,20 @@ export default function BarcodeLabelsPage() {
                         )}
                       </button>
 
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-slate-500">Copies:</span>
+                      <div className="flex items-center gap-1">
+                        <span className="hidden sm:inline text-[11px] text-slate-500">Copies:</span>
+                        <span className="sm:hidden text-[10px] font-semibold text-slate-400">×</span>
                         <input
                           type="number"
                           min={1}
                           max={200}
+                          aria-label="Copies"
                           value={copies}
                           onChange={(e) => {
                             const val = Math.max(1, Math.min(200, parseInt(e.target.value, 10) || 1));
                             setCopiesById((prev) => ({ ...prev, [v.id]: val }));
                           }}
-                          className="w-16 px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs text-center font-semibold text-slate-900 focus:outline-none focus:border-indigo-600"
+                          className="w-12 sm:w-16 px-1.5 sm:px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs text-center font-semibold text-slate-900 focus:outline-none focus:border-indigo-600"
                         />
                       </div>
                     </div>
@@ -532,7 +573,7 @@ export default function BarcodeLabelsPage() {
         </div>
 
         {/* Right Sticky Sidebar: Print settings */}
-        <aside className="lg:col-span-4 lg:sticky lg:top-20 self-start">
+        <aside className={`lg:col-span-4 lg:sticky lg:top-20 self-start ${mobileTab === "settings" ? "block" : "hidden lg:block"}`}>
           <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-4">
             <h2 className="text-base font-bold text-slate-900">
               Print settings
@@ -652,6 +693,53 @@ export default function BarcodeLabelsPage() {
             </p>
           </div>
         </aside>
+      </div>
+
+      {/* Sticky Mobile Print Bar (always accessible above bottom nav) */}
+      <div className="fixed bottom-[64px] left-0 right-0 z-30 lg:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] px-3 py-2.5 flex items-center justify-between gap-2 print:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileTab(mobileTab === "labels" ? "settings" : "labels")}
+          className="min-w-0 text-left flex flex-col cursor-pointer"
+        >
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            {selectedVariants.length} selected · {labelSize.replace("x", "×")} mm
+          </span>
+          <span className="text-sm font-black text-indigo-600 leading-tight">
+            {totalSelectedLabels} {totalSelectedLabels === 1 ? "label" : "labels"} ready
+          </span>
+        </button>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileTab(mobileTab === "labels" ? "settings" : "labels")}
+            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition cursor-pointer"
+          >
+            {mobileTab === "labels" ? "Settings" : "Labels"}
+          </button>
+
+          {selectedVariants.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => triggerPrint("selected")}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-md shadow-indigo-100 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print ({totalSelectedLabels})</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={readyVariants.length === 0}
+              onClick={() => triggerPrint("all_ready")}
+              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-extrabold text-xs rounded-xl shadow-md shadow-indigo-100 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print All ({totalAllReadyLabels})</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

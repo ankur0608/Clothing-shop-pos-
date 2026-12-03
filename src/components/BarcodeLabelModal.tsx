@@ -81,49 +81,14 @@ export default function BarcodeLabelModal({
           {Array.from({ length: copies }).map((_, idx) => (
             <div
               key={idx}
-              className="border-2 border-dashed border-slate-400 rounded-lg p-3 flex flex-col items-center justify-between text-center bg-white page-break-inside-avoid h-[180px]"
+              className="border border-dashed border-slate-300 rounded-lg p-3 flex flex-col items-center justify-center text-center bg-white page-break-inside-avoid h-[110px]"
             >
-              <div className="w-full border-b border-slate-300 pb-1 mb-1">
-                <span className="text-[11px] font-black tracking-widest uppercase block text-slate-900">
-                  {shopName}
-                </span>
-                <span className="text-[10px] font-semibold text-slate-800 line-clamp-1 truncate block">
-                  {product.name}
-                </span>
-              </div>
-
-              {(product.size || product.color) && (
-                <div className="flex items-center gap-2 text-[10px] font-bold text-slate-700 my-0.5">
-                  {product.size && (
-                    <span className="border border-slate-400 px-1.5 py-0.2 rounded">
-                      SIZE: {product.size}
-                    </span>
-                  )}
-                  {product.color && (
-                    <span className="border border-slate-400 px-1.5 py-0.2 rounded">
-                      COLOR: {product.color}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <div className="my-1">
-                <BarcodeRenderer
-                  value={product.barcode || product.sku}
-                  height={38}
-                  moduleWidth={1.4}
-                  showText={true}
-                />
-              </div>
-
-              <div className="w-full flex items-center justify-between border-t border-slate-300 pt-1 mt-1 text-[11px]">
-                <span className="text-[9px] text-slate-600 font-mono">
-                  {product.sku}
-                </span>
-                <span className="font-extrabold text-slate-950 text-xs">
-                  MRP: ₹{formattedPrice}
-                </span>
-              </div>
+              <BarcodeRenderer
+                value={product.barcode || product.sku}
+                height={44}
+                moduleWidth={1.4}
+                showText={true}
+              />
             </div>
           ))}
         </div>

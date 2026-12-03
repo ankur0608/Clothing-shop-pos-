@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Barcode,
@@ -18,6 +18,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { generateRetailBarcode, generateSmartSku } from "@/lib/barcode";
+import { invalidateAdminCache } from "@/lib/admin-cache";
 
 const PRESET_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "28", "30", "32", "34", "36"];
 
@@ -87,8 +88,13 @@ interface VariantRow {
   barcode: string;
 }
 
-export default function AddProductPage() {
+function AddOrEditProductContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editId = searchParams.get("edit");
+  const isEditMode = Boolean(editId);
+
+  const [loadingProduct, setLoadingProduct] = useState(Boolean(editId));
 
   // 1. Basic information
   const [name, setName] = useState("");
@@ -133,6 +139,94 @@ export default function AddProductPage() {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Load existing product when in Edit mode (?edit=<id>)
+  useEffect(() => {
+    if (!editId) {
+      setLoadingProduct(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadProduct = async () => {
+      try {
+        setLoadingProduct(true);
+        setErrorMsg(null);
+        const res = await fetch(`/api/admin/products/${editId}`);
+        const data = await res.json();
+        if (!res.ok || !data.product) {
+          throw new Error(data.error || "Failed to load product details");
+        }
+        if (cancelled) return;
+
+        const p = data.product;
+        setName(p.name || "");
+        setSku(p.sku || "");
+        setCategory(p.category || "");
+        setCostPrice(String(p.costPrice ?? "0"));
+        setSellingPrice(String(p.price ?? ""));
+        setStatus(p.isActive === false ? "INACTIVE" : "ACTIVE");
+
+        const pVariants: any[] = Array.isArray(p.variants) ? p.variants : [];
+        if (pVariants.length > 0) {
+          const sizes = Array.from(
+            new Set(pVariants.map((v) => String(v.size || "").trim()).filter(Boolean))
+          );
+          const colors = Array.from(
+            new Set(pVariants.map((v) => String(v.color || "").trim()).filter(Boolean))
+          );
+
+          setAvailableSizes((prev) => Array.from(new Set([...prev, ...sizes])));
+          setAvailableColors((prev) => Array.from(new Set([...prev, ...colors])));
+          setSelectedSizes(sizes);
+          setSelectedColors(colors);
+
+          const inputs: Record<string, { pieces: string; barcode: string }> = {};
+          for (const v of pVariants) {
+            const c = String(v.color || "").trim();
+            const s = String(v.size || "").trim();
+            if (c && s) {
+              inputs[`${c}__${s}`] = {
+                pieces: String(v.stock ?? 0),
+                barcode: v.barcode ? String(v.barcode) : "",
+              };
+            }
+          }
+          setVariantInputs(inputs);
+        } else {
+          const sizes = p.size
+            ? String(p.size)
+                .split(",")
+                .map((s: string) => s.trim())
+                .filter(Boolean)
+            : [];
+          const colors = p.color
+            ? String(p.color)
+                .split(",")
+                .map((c: string) => c.trim())
+                .filter(Boolean)
+            : [];
+          setAvailableSizes((prev) => Array.from(new Set([...prev, ...sizes])));
+          setAvailableColors((prev) => Array.from(new Set([...prev, ...colors])));
+          setSelectedSizes(sizes);
+          setSelectedColors(colors);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setErrorMsg(err?.message || "Failed to load product for editing.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingProduct(false);
+        }
+      }
+    };
+
+    loadProduct();
+    return () => {
+      cancelled = true;
+    };
+  }, [editId]);
 
   // Build ordered variant combinations (colour-grouped like the flow)
   const variantRows: VariantRow[] = useMemo(() => {
@@ -317,8 +411,13 @@ export default function AddProductPage() {
         };
       });
 
-      const res = await fetch("/api/admin/products", {
-        method: "POST",
+      const url = isEditMode
+        ? `/api/admin/products/${editId}`
+        : "/api/admin/products";
+      const method = isEditMode ? "PATCH" : "POST";
+
+      const res = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
@@ -340,17 +439,36 @@ export default function AddProductPage() {
         throw new Error(data.error || "Failed to save product");
       }
 
-      setSuccessMsg("Product saved successfully! Redirecting to products...");
+      invalidateAdminCache("products");
+      invalidateAdminCache("barcodes");
+      invalidateAdminCache("dashboard");
+
+      setSuccessMsg(
+        isEditMode
+          ? "Product updated successfully! Redirecting to products..."
+          : "Product saved successfully! Redirecting to products..."
+      );
+      const statusParam = isEditMode ? "updated" : "created";
+      const nameParam = encodeURIComponent(name.trim());
       setTimeout(() => {
-        router.push("/admin/products");
+        router.push(`/admin/products?status=${statusParam}&name=${nameParam}`);
         router.refresh();
-      }, 600);
+      }, 300);
     } catch (err: any) {
       setErrorMsg(err?.message || "Something went wrong while saving.");
     } finally {
       setSaving(false);
     }
   };
+
+  if (loadingProduct) {
+    return (
+      <div className="max-w-6xl py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
+        <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+        <p className="text-sm font-medium">Loading product details...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-6xl space-y-6 pb-10">
@@ -366,10 +484,12 @@ export default function AddProductPage() {
           </Link>
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              Add Product
+              {isEditMode ? "Edit Product" : "Add Product"}
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Create a garment style with pricing, size × colour variants, and opening stock.
+              {isEditMode
+                ? "Update garment style, pricing, size × colour variants, and stock."
+                : "Create a garment style with pricing, size × colour variants, and opening stock."}
             </p>
           </div>
         </div>
@@ -1104,7 +1224,15 @@ export default function AddProductPage() {
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{saving ? "Saving..." : "Save Product"}</span>
+                <span>
+                  {saving
+                    ? isEditMode
+                      ? "Updating..."
+                      : "Saving..."
+                    : isEditMode
+                    ? "Update Product"
+                    : "Save Product"}
+                </span>
               </button>
             </div>
           </div>
@@ -1192,5 +1320,20 @@ export default function AddProductPage() {
         </aside>
       </form>
     </div>
+  );
+}
+
+export default function AddProductPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-6xl py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
+          <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+          <p className="text-sm font-medium">Loading...</p>
+        </div>
+      }
+    >
+      <AddOrEditProductContent />
+    </Suspense>
   );
 }

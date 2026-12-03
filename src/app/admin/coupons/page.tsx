@@ -19,6 +19,8 @@ import {
   Shuffle,
   Pencil,
 } from "lucide-react";
+import RefreshButton from "@/components/RefreshButton";
+import { fetchWithAdminCache, invalidateAdminCache } from "@/lib/admin-cache";
 
 interface Coupon {
   id: string;
@@ -118,14 +120,21 @@ export default function AdminCouponsPage() {
     return limit === 0 || limit >= 999999;
   };
 
-  const fetchCoupons = async () => {
+  const fetchCoupons = async (force = false) => {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch("/api/admin/coupons");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setCoupons(data.coupons || []);
+      const list = await fetchWithAdminCache<Coupon[]>(
+        "coupons",
+        async () => {
+          const res = await fetch("/api/admin/coupons");
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error);
+          return data.coupons || [];
+        },
+        { force }
+      );
+      setCoupons(list);
     } catch (err: any) {
       setError(err.message || "Failed to load coupons");
     } finally {
@@ -147,6 +156,7 @@ export default function AdminCouponsPage() {
       });
       if (!res.ok) throw new Error("Failed to update status");
 
+      invalidateAdminCache("coupons");
       setCoupons((prev) =>
         prev.map((c) => (c.id === coupon.id ? { ...c, isActive: nextActive } : c))
       );
@@ -162,6 +172,7 @@ export default function AdminCouponsPage() {
         method: "DELETE",
       });
       if (!res.ok) throw new Error("Failed to delete coupon");
+      invalidateAdminCache("coupons");
       setCoupons((prev) => prev.filter((c) => c.id !== id));
     } catch (err: any) {
       alert("Error: " + err.message);
@@ -185,10 +196,11 @@ export default function AdminCouponsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
 
+      invalidateAdminCache("coupons");
       setIsModalOpen(false);
       setEditingCoupon(null);
       setFormData(initialFormState);
-      fetchCoupons();
+      fetchCoupons(true);
     } catch (err: any) {
       alert("Error: " + err.message);
     } finally {
@@ -217,13 +229,16 @@ export default function AdminCouponsPage() {
           </p>
         </div>
 
-        <button
-          onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer w-full sm:w-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Coupon</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <RefreshButton onClick={() => fetchCoupons(true)} loading={loading} />
+          <button
+            onClick={openCreateModal}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer flex-1 sm:flex-none"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Coupon</span>
+          </button>
+        </div>
       </div>
 
       {/* Coupons Table (White Card) */}

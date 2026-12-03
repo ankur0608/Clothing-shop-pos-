@@ -33,12 +33,16 @@ import {
   Check,
   Radio,
   Wifi,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { playScannerBeep } from "@/lib/sound";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import PaymentBillModal, { BillOrderData } from "@/components/PaymentBillModal";
 import BarcodeLabelModal from "@/components/BarcodeLabelModal";
 import BarcodeRenderer from "@/components/BarcodeRenderer";
+import RefreshButton from "@/components/RefreshButton";
+import { fetchWithAdminCache, invalidateAdminCache } from "@/lib/admin-cache";
 
 export interface CartItem {
   cartId: string; // unique for product+variant combo
@@ -66,6 +70,7 @@ export default function AdminPOSPage() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [showCustomerInfo, setShowCustomerInfo] = useState(false);
 
   // Discounts & Tax State
   const [couponCode, setCouponCode] = useState("");
@@ -166,14 +171,20 @@ export default function AdminPOSPage() {
   }, []);
 
   // Fetch catalog products for quick manual browsing
-  const fetchCatalog = async () => {
+  const fetchCatalog = async (force = false) => {
     try {
       setCatalogLoading(true);
-      const res = await fetch("/api/admin/products");
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.products)) {
-        setCatalogProducts(data.products);
-      }
+      const list = await fetchWithAdminCache<any[]>(
+        "products:all",
+        async () => {
+          const res = await fetch("/api/admin/products");
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Failed to load catalog");
+          return Array.isArray(data.products) ? data.products : [];
+        },
+        { force }
+      );
+      setCatalogProducts(list);
     } catch (e) {
       console.error("Failed to load catalog:", e);
     } finally {
@@ -478,8 +489,14 @@ export default function AdminPOSPage() {
 
       setCompletedOrder(billData);
       setIsBillModalOpen(true);
+      invalidateAdminCache("products");
+      invalidateAdminCache("barcodes");
+      invalidateAdminCache("orders");
+      invalidateAdminCache("customers");
+      invalidateAdminCache("dashboard");
+      invalidateAdminCache("coupons");
       // Refresh catalog stock
-      fetchCatalog();
+      fetchCatalog(true);
     } catch (err: any) {
       alert(`Checkout failed: ${err.message}`);
     } finally {
@@ -513,25 +530,25 @@ export default function AdminPOSPage() {
   });
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col">
+    <div className="bg-slate-100 flex flex-col">
       {/* Top POS Action & Scanner Bar */}
-      <header className="bg-white border-b border-slate-200 px-4 py-3 sticky top-0 z-30 shadow-sm">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
+      <header className="bg-white rounded-2xl border border-slate-200 lg:rounded-none lg:border-0 lg:border-b px-3 py-3 sm:px-4 lg:sticky lg:top-0 z-20 shadow-sm">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           {/* Brand & Mode Tag */}
-          <div className="flex items-center gap-3 w-full md:w-auto">
-            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-100 shrink-0">
-              <ShoppingBag className="w-5 h-5" />
+          <div className="flex items-center gap-2.5 sm:gap-3 w-full md:w-auto min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-100 shrink-0">
+              <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-bold text-slate-900 text-base leading-tight">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <h1 className="font-bold text-slate-900 text-sm sm:text-base leading-tight">
                   POS Retail Billing
                 </h1>
-                <span className="bg-emerald-50 text-emerald-700 text-[10px] font-extrabold px-2 py-0.5 rounded-full border border-emerald-200">
+                <span className="bg-emerald-50 text-emerald-700 text-[9px] sm:text-[10px] font-extrabold px-2 py-0.5 rounded-full border border-emerald-200 whitespace-nowrap">
                   REAL-TIME SCANNER ACTIVE
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium">
+              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
                 Scan product barcode gun or mobile camera to auto-add to bill
               </p>
             </div>
@@ -540,85 +557,95 @@ export default function AdminPOSPage() {
           {/* Real-time Barcode Scanner Input Box */}
           <form
             onSubmit={handleBarcodeScan}
-            className="flex items-center gap-2 w-full md:max-w-xl"
+            className="flex flex-col sm:flex-row sm:items-center gap-2 w-full md:max-w-xl"
           >
-            <div className="relative flex-1">
-              <ScanLine className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-indigo-600 animate-pulse" />
-              <input
-                ref={barcodeInputRef}
-                type="text"
-                value={barcodeInput}
-                onChange={(e) => setBarcodeInput(e.target.value)}
-                placeholder="Scan product barcode (or press F2 to focus)..."
-                className="w-full pl-10 pr-24 py-2.5 bg-slate-50 border-2 border-indigo-200 focus:border-indigo-600 rounded-xl text-sm font-mono text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:bg-white focus:outline-none transition shadow-sm"
-              />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded pointer-events-none">
-                AUTO-SCAN
-              </span>
+            <div className="flex items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-0">
+                <ScanLine className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-indigo-600 animate-pulse" />
+                <input
+                  ref={barcodeInputRef}
+                  type="text"
+                  value={barcodeInput}
+                  onChange={(e) => setBarcodeInput(e.target.value)}
+                  placeholder="Scan barcode (or F2)..."
+                  className="w-full pl-9 pr-20 sm:pr-24 py-2 sm:py-2.5 bg-slate-50 border-2 border-indigo-200 focus:border-indigo-600 rounded-xl text-xs sm:text-sm font-mono text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:bg-white focus:outline-none transition shadow-sm"
+                />
+                <span className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 text-[9px] sm:text-[10px] font-bold bg-indigo-100 text-indigo-700 px-1.5 sm:px-2 py-0.5 rounded pointer-events-none">
+                  AUTO-SCAN
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={scanning || !barcodeInput.trim()}
+                className="px-3.5 sm:px-4 py-2 sm:py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : "Scan"}
+              </button>
             </div>
 
-            <button
-              type="submit"
-              disabled={scanning || !barcodeInput.trim()}
-              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5 shrink-0 cursor-pointer"
-            >
-              {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : "Scan"}
-            </button>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+              <RefreshButton
+                onClick={() => fetchCatalog(true)}
+                loading={catalogLoading}
+                className="col-span-2 sm:col-span-1 justify-center"
+              />
+              {/* Camera Scanner Trigger */}
+              <button
+                type="button"
+                onClick={() => setIsScannerModalOpen(true)}
+                className="px-3 sm:px-3.5 py-2 sm:py-2.5 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-slate-700 hover:text-indigo-600 font-semibold text-xs rounded-xl transition flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                title="Open Camera Barcode Scanner"
+              >
+                <Camera className="w-4 h-4 shrink-0" />
+                <span>Camera</span>
+              </button>
 
-            {/* Camera Scanner Trigger */}
-            <button
-              type="button"
-              onClick={() => setIsScannerModalOpen(true)}
-              className="px-3.5 py-2.5 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-slate-700 hover:text-indigo-600 font-semibold text-xs rounded-xl transition flex items-center gap-1.5 shrink-0 cursor-pointer"
-              title="Open Camera Barcode Scanner"
-            >
-              <Camera className="w-4 h-4" />
-              <span className="hidden sm:inline">Camera</span>
-            </button>
-
-            {/* Wireless Mobile Phone Scanner Pairing Button */}
-            <button
-              type="button"
-              onClick={() => setIsMobilePairModalOpen(true)}
-              className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs ${
-                mobileSyncCount > 0
-                  ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
-                  : "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
-              }`}
-              title="Pair your phone to scan tags wirelessly into this laptop screen"
-            >
-              <Smartphone className="w-4 h-4 text-indigo-600" />
-              <span className="hidden sm:inline">Phone Scanner</span>
-              {mobileSyncCount > 0 ? (
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-              ) : (
-                <Wifi className="w-3 h-3 text-indigo-400" />
-              )}
-            </button>
+              {/* Wireless Mobile Phone Scanner Pairing Button */}
+              <button
+                type="button"
+                onClick={() => setIsMobilePairModalOpen(true)}
+                className={`px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-xs ${
+                  mobileSyncCount > 0
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
+                    : "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                }`}
+                title="Pair your phone to scan tags wirelessly into this laptop screen"
+              >
+                <Smartphone className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span className="sm:hidden">Phone</span>
+                <span className="hidden sm:inline">Phone Scanner</span>
+                {mobileSyncCount > 0 ? (
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                ) : (
+                  <Wifi className="w-3 h-3 text-indigo-400 shrink-0" />
+                )}
+              </button>
+            </div>
           </form>
         </div>
 
         {/* Scan Status Toast Banner */}
         {scanMessage && (
           <div
-            className={`max-w-7xl mx-auto mt-2 px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition animate-in fade-in duration-200 ${
+            className={`max-w-7xl mx-auto mt-2 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition animate-in fade-in duration-200 ${
               scanMessage.type === "success"
                 ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                 : "bg-rose-50 text-rose-800 border border-rose-200"
             }`}
           >
             {scanMessage.type === "success" ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600" />
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
             )}
-            <span>{scanMessage.text}</span>
+            <span className="min-w-0 break-words">{scanMessage.text}</span>
           </div>
         )}
       </header>
 
       {/* Main Split Layout: Left Cart / Bill, Right Catalog & Quick Pick */}
-      <main className="max-w-7xl mx-auto w-full p-4 flex-1">
+      <main className={`max-w-7xl mx-auto w-full pt-3 sm:p-4 flex-1 ${cart.length > 0 ? "pb-20 lg:pb-4" : ""}`}>
         {/* Mobile View Tab Switcher */}
         <div className="lg:hidden flex items-center bg-white p-1 rounded-2xl border border-slate-200 shadow-sm mb-4">
           <button
@@ -673,112 +700,148 @@ export default function AdminPOSPage() {
             </div>
 
             {/* Cart Items Table */}
-            <div className="p-4 flex-1 overflow-y-auto max-h-[360px] divide-y divide-slate-100">
+            <div className="p-3 sm:p-4 flex-1 overflow-y-auto max-h-[280px] sm:max-h-[360px] divide-y divide-slate-100">
               {cart.length === 0 ? (
-                <div className="py-12 flex flex-col items-center justify-center text-center">
-                  <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-3">
-                    <ScanLine className="w-7 h-7" />
+                <div className="py-10 sm:py-12 flex flex-col items-center justify-center text-center">
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-3">
+                    <ScanLine className="w-6 h-6 sm:w-7 sm:h-7" />
                   </div>
                   <h3 className="font-bold text-slate-800 text-sm">
                     No items scanned yet
                   </h3>
                   <p className="text-xs text-slate-400 max-w-xs mt-1">
-                    Scan any clothing barcode with barcode gun or click items on the right catalog
+                    Scan any clothing barcode with barcode gun or tap Browse Products
                   </p>
                 </div>
               ) : (
                 cart.map((item) => (
                   <div
                     key={item.cartId}
-                    className="py-3 flex items-center justify-between gap-3 text-xs"
+                    className="py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 text-xs"
                   >
                     {/* Item Info */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-900 truncate">
-                          {item.name}
+                    <div className="flex items-start justify-between gap-2 flex-1 min-w-0">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-slate-900 truncate max-w-full">
+                            {item.name}
+                          </span>
+                          {item.size && (
+                            <span className="bg-indigo-50 text-indigo-700 font-extrabold px-1.5 py-0.5 rounded text-[10px] border border-indigo-100">
+                              {item.size}
+                            </span>
+                          )}
+                          {item.color && (
+                            <span className="bg-amber-50 text-amber-800 font-semibold px-1.5 py-0.5 rounded text-[10px] border border-amber-100">
+                              {item.color}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono mt-0.5 truncate">
+                          <span>{item.sku}</span>
+                          {item.barcode && <span>• {item.barcode}</span>}
+                        </div>
+                      </div>
+
+                      {/* Mobile Delete button */}
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.cartId)}
+                        className="sm:hidden p-1 text-slate-400 hover:text-rose-600 transition rounded-lg hover:bg-rose-50 shrink-0 cursor-pointer"
+                        title="Remove from bill"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Price, Quantity & Total Row */}
+                    <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 shrink-0">
+                      {/* Unit Price */}
+                      <div className="text-left sm:text-right shrink-0">
+                        <span className="text-[11px] sm:text-xs font-semibold text-slate-500 sm:text-slate-700">
+                          ₹{item.price.toFixed(2)}
+                          <span className="sm:hidden text-slate-400 font-normal"> / pc</span>
                         </span>
-                        {item.size && (
-                          <span className="bg-indigo-50 text-indigo-700 font-extrabold px-1.5 py-0.5 rounded text-[10px] border border-indigo-100">
-                            {item.size}
-                          </span>
-                        )}
-                        {item.color && (
-                          <span className="bg-amber-50 text-amber-800 font-semibold px-1.5 py-0.5 rounded text-[10px] border border-amber-100">
-                            {item.color}
-                          </span>
-                        )}
                       </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono mt-0.5">
-                        <span>{item.sku}</span>
-                        {item.barcode && <span>• {item.barcode}</span>}
+
+                      <div className="flex items-center gap-2 sm:gap-3">
+                        {/* Quantity Controls */}
+                        <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl p-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.cartId, -1)}
+                            className="w-6 h-6 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="w-7 text-center font-bold text-slate-900">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.cartId, 1)}
+                            className="w-6 h-6 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Item Total */}
+                        <div className="text-right min-w-[68px] sm:w-20 shrink-0">
+                          <span className="font-extrabold text-slate-900 text-sm">
+                            ₹{(item.price * item.quantity).toFixed(2)}
+                          </span>
+                        </div>
+
+                        {/* Desktop Delete button */}
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.cartId)}
+                          className="hidden sm:inline-flex p-1.5 text-slate-400 hover:text-rose-600 transition rounded-lg hover:bg-rose-50 shrink-0 cursor-pointer"
+                          title="Remove from bill"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
-
-                    {/* Unit Price */}
-                    <div className="text-right shrink-0">
-                      <span className="font-semibold text-slate-700">
-                        ₹{item.price.toFixed(2)}
-                      </span>
-                    </div>
-
-                    {/* Quantity Controls */}
-                    <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl p-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => updateQuantity(item.cartId, -1)}
-                        className="w-6 h-6 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className="w-7 text-center font-bold text-slate-900">
-                        {item.quantity}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => updateQuantity(item.cartId, 1)}
-                        className="w-6 h-6 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
-
-                    {/* Item Total */}
-                    <div className="text-right w-20 shrink-0">
-                      <span className="font-extrabold text-slate-900 text-sm">
-                        ₹{(item.price * item.quantity).toFixed(2)}
-                      </span>
-                    </div>
-
-                    {/* Delete button */}
-                    <button
-                      type="button"
-                      onClick={() => removeItem(item.cartId)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 transition rounded-lg hover:bg-rose-50 shrink-0 cursor-pointer"
-                      title="Remove from bill"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
                   </div>
                 ))
               )}
             </div>
 
-            {/* Customer Details Inputs */}
-            <div className="border-t border-slate-200/80 p-4 bg-slate-50/70 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-indigo-600" />
-                  <span className="text-xs font-bold text-slate-800">
+            {/* Customer Details Inputs (Collapsible on Mobile to keep Print button closer) */}
+            <div className="border-t border-slate-200/80 p-3 sm:p-4 bg-slate-50/70 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setShowCustomerInfo((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-2 lg:cursor-default cursor-pointer"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <User className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  <span className="text-xs font-bold text-slate-800 truncate">
                     Customer / User Info
                   </span>
+                  {(customerName || customerPhone) && !showCustomerInfo && (
+                    <span className="lg:hidden text-[11px] font-medium text-indigo-600 truncate">
+                      ({customerName || customerPhone})
+                    </span>
+                  )}
                 </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-200/80 text-slate-600 px-2 py-0.5 rounded-md border border-slate-300/60">
-                  Optional
-                </span>
-              </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-200/80 text-slate-600 px-2 py-0.5 rounded-md border border-slate-300/60">
+                    Optional
+                  </span>
+                  <span className="lg:hidden text-slate-500">
+                    {showCustomerInfo ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </span>
+                </div>
+              </button>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={`${showCustomerInfo ? "grid" : "hidden lg:grid"} grid-cols-1 sm:grid-cols-2 gap-3`}>
                 {/* User Name Input */}
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -837,7 +900,7 @@ export default function AdminPOSPage() {
           </div>
 
           {/* Billing Calculations & Discounts Card */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-5 space-y-4">
             {/* Coupon & Manual Discount Inputs */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Coupon Section */}
@@ -918,13 +981,13 @@ export default function AdminPOSPage() {
 
             {/* Final Price / Bargain Override Input */}
             <div className="p-3 bg-indigo-50/50 border border-indigo-100 rounded-xl space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-1">
                 <label className="text-[11px] font-bold text-indigo-950 uppercase tracking-wide flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5 text-indigo-600" />
                   <span>Final Price (₹)</span>
                 </label>
                 <span className="text-[10px] font-semibold text-indigo-600 bg-white px-2 py-0.5 rounded-md border border-indigo-100">
-                  Optional • Auto-applies discount to all items
+                  Optional • Auto-discount
                 </span>
               </div>
               <div className="relative flex items-center gap-2">
@@ -1223,6 +1286,54 @@ export default function AdminPOSPage() {
         </section>
         </div>
       </main>
+
+      {/* Sticky Mobile Checkout & Print Bar (always accessible above bottom nav) */}
+      {cart.length > 0 && (
+        <div className="fixed bottom-[64px] left-0 right-0 z-30 lg:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] px-3 py-2.5 flex items-center justify-between gap-2.5 print:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileTab("cart")}
+            className="min-w-0 text-left flex flex-col cursor-pointer"
+          >
+            <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              {cart.reduce((s, i) => s + i.quantity, 0)} items • {paymentMethod}
+            </span>
+            <span className="text-base font-black text-indigo-600 leading-tight">
+              ₹{grandTotal.toFixed(2)}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {mobileTab === "catalog" && (
+              <button
+                type="button"
+                onClick={() => setMobileTab("cart")}
+                className="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition cursor-pointer"
+              >
+                View Bill
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCheckout}
+              disabled={processingOrder || cart.length === 0}
+              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md shadow-indigo-100 transition active:scale-98 flex items-center gap-1.5 cursor-pointer"
+            >
+              {processingOrder ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Printing...</span>
+                </>
+              ) : (
+                <>
+                  <Printer className="w-4 h-4" />
+                  <span>Print Bill</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Variant Picker Drawer Modal */}
       {variantPickerProduct && (

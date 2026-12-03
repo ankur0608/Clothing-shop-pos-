@@ -28,6 +28,8 @@ import {
   UserCheck,
 } from "lucide-react";
 import PaymentBillModal, { BillOrderData } from "@/components/PaymentBillModal";
+import RefreshButton from "@/components/RefreshButton";
+import { fetchWithAdminCache } from "@/lib/admin-cache";
 
 interface OrderItemData {
   id: string;
@@ -113,7 +115,7 @@ export default function AdminCustomersPage() {
   // Selected Customer for quick drawer / detail view
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerProfile | null>(null);
 
-  const fetchData = async () => {
+  const fetchData = async (force = false) => {
     try {
       setLoading(true);
       const params = new URLSearchParams();
@@ -122,10 +124,19 @@ export default function AdminCustomersPage() {
       if (customerType !== "all") params.set("type", customerType);
       if (dateRange !== "all") params.set("dateRange", dateRange);
 
-      const res = await fetch(`/api/admin/customers?${params.toString()}`);
-      const data = await res.json();
+      const queryStr = params.toString();
+      const data = await fetchWithAdminCache<any>(
+        `customers:${queryStr || "all"}`,
+        async () => {
+          const res = await fetch(`/api/admin/customers?${queryStr}`);
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "Failed to load customers");
+          return json;
+        },
+        { force }
+      );
 
-      if (res.ok && data.success) {
+      if (data.success) {
         setCustomers(data.customers || []);
         setAllOrders(data.allOrders || []);
         setStats(data.stats || {
@@ -230,14 +241,7 @@ export default function AdminCustomersPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => fetchData()}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold shadow-xs transition cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
+          <RefreshButton onClick={() => fetchData(true)} loading={loading} />
         </div>
       </div>
 

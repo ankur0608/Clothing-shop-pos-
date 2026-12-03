@@ -21,6 +21,8 @@ import {
   Users,
 } from "lucide-react";
 import PaymentBillModal, { BillOrderData } from "@/components/PaymentBillModal";
+import RefreshButton from "@/components/RefreshButton";
+import { fetchWithAdminCache } from "@/lib/admin-cache";
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<any[]>([]);
@@ -39,7 +41,7 @@ export default function AdminOrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState<BillOrderData | null>(null);
   const [isBillModalOpen, setIsBillModalOpen] = useState(false);
 
-  const fetchOrders = async (targetPage = page) => {
+  const fetchOrders = async (targetPage = page, force = false) => {
     try {
       setLoading(true);
       const params = new URLSearchParams();
@@ -48,9 +50,18 @@ export default function AdminOrdersPage() {
       params.set("page", String(targetPage));
       params.set("limit", "20");
 
-      const res = await fetch(`/api/admin/orders?${params.toString()}`);
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.orders)) {
+      const queryStr = params.toString();
+      const data = await fetchWithAdminCache<any>(
+        `orders:${queryStr}`,
+        async () => {
+          const res = await fetch(`/api/admin/orders?${queryStr}`);
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "Failed to load orders");
+          return json;
+        },
+        { force }
+      );
+      if (Array.isArray(data.orders)) {
         setOrders(data.orders);
         if (data.pagination) {
           setPagination(data.pagination);
@@ -142,13 +153,7 @@ export default function AdminOrdersPage() {
             <span>Customers & User Orders</span>
           </Link>
 
-          <button
-            onClick={() => fetchOrders()}
-            className="flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
+          <RefreshButton onClick={() => fetchOrders(page, true)} loading={loading} />
         </div>
       </div>
 

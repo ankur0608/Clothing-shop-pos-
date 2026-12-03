@@ -26,6 +26,8 @@ import {
   Layers,
   Sparkles,
 } from "lucide-react";
+import RefreshButton from "@/components/RefreshButton";
+import { fetchWithAdminCache } from "@/lib/admin-cache";
 
 interface DashboardStats {
   period: string;
@@ -97,14 +99,20 @@ export default function AdminDashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchStats = async (selectedPeriod: string) => {
+  const fetchStats = async (selectedPeriod: string, force = false) => {
     try {
       setLoading(true);
-      const res = await fetch(`/api/admin/dashboard/stats?period=${selectedPeriod}`);
-      const data = await res.json();
-      if (res.ok) {
-        setStats(data);
-      }
+      const data = await fetchWithAdminCache<DashboardStats>(
+        `dashboard:${selectedPeriod}`,
+        async () => {
+          const res = await fetch(`/api/admin/dashboard/stats?period=${selectedPeriod}`);
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "Failed to fetch dashboard stats");
+          return json;
+        },
+        { force }
+      );
+      setStats(data);
     } catch (err) {
       console.error("Failed to fetch dashboard stats:", err);
     } finally {
@@ -151,6 +159,7 @@ export default function AdminDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+          <RefreshButton onClick={() => fetchStats(period, true)} loading={loading} />
           <Link
             href="/admin/pos"
             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-100 transition"

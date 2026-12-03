@@ -1,20 +1,17 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   X,
   Printer,
   CheckCircle2,
-  ShoppingBag,
-  Download,
-  Share2,
-  Calendar,
-  User,
-  CreditCard,
-  IndianRupee,
   RotateCcw,
+  MessageCircle,
+  Phone,
+  Download,
 } from "lucide-react";
 import BarcodeRenderer from "./BarcodeRenderer";
+import { downloadInvoicePdf } from "@/lib/invoice-pdf";
 
 export interface BillOrderItem {
   id?: string;
@@ -58,6 +55,88 @@ interface PaymentBillModalProps {
   onStartNewSale?: () => void;
 }
 
+/**
+ * Normalizes a phone number into digits suitable for wa.me links.
+ * Prepends country code 91 for standard 10-digit Indian mobile numbers.
+ */
+function formatWhatsAppNumber(raw: string): string | null {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.slice(1);
+  }
+  if (digits.length === 10) {
+    digits = `91${digits}`;
+  }
+  if (digits.length < 10 || digits.length > 15) {
+    return null;
+  }
+  return digits;
+}
+
+/**
+ * Formats an order into a readable WhatsApp invoice message.
+ */
+function buildWhatsAppInvoiceText(params: {
+  order: BillOrderData;
+  storeName: string;
+  storeAddress: string;
+  storePhone: string;
+  gstin: string;
+  formattedDate: string;
+  formattedTime: string;
+}): string {
+  const { order, storeName, storeAddress, storePhone, gstin, formattedDate, formattedTime } = params;
+
+  const lines: string[] = [
+    `*${storeName}*`,
+    storeAddress,
+    `Ph: ${storePhone} | GSTIN: ${gstin}`,
+    "--------------------------------",
+    `*Invoice No:* ${order.orderNumber}`,
+    `*Date:* ${formattedDate}, ${formattedTime}`,
+    `*Customer:* ${order.customerName || "Walk-in Customer"}`,
+    "--------------------------------",
+    "*Items:*",
+  ];
+
+  for (const item of order.items) {
+    const variantParts = [item.size, item.color].filter(Boolean);
+    const variantSuffix = variantParts.length > 0 ? ` (${variantParts.join(", ")})` : "";
+    lines.push(
+      `• ${item.productName}${variantSuffix} × ${item.quantity} = ₹${Number(item.total).toFixed(2)}`
+    );
+  }
+
+  lines.push("--------------------------------");
+  lines.push(`Subtotal: ₹${Number(order.subtotal).toFixed(2)}`);
+
+  if (order.discountAmount > 0) {
+    const couponLabel = order.couponCode ? ` (${order.couponCode})` : "";
+    lines.push(`Discount${couponLabel}: -₹${Number(order.discountAmount).toFixed(2)}`);
+  }
+
+  if (order.taxAmount > 0) {
+    lines.push(`GST / Tax (${order.taxRate || 0}%): ₹${Number(order.taxAmount).toFixed(2)}`);
+  }
+
+  lines.push(`*Grand Total: ₹${Number(order.totalAmount).toFixed(2)}*`);
+  lines.push(`Payment: ${order.paymentMethod}`);
+
+  if (order.paymentMethod === "CASH" && order.amountPaid && order.amountPaid > 0) {
+    lines.push(
+      `Cash Tendered: ₹${Number(order.amountPaid).toFixed(2)} | Change: ₹${Number(
+        order.changeReturned || 0
+      ).toFixed(2)}`
+    );
+  }
+
+  lines.push("--------------------------------");
+  lines.push("Thank you for shopping with us!");
+  lines.push("Returns/Exchanges accepted within 7 days with bill & tag.");
+
+  return lines.join("\n");
+}
+
 export default function PaymentBillModal({
   isOpen,
   onClose,
@@ -68,6 +147,19 @@ export default function PaymentBillModal({
   gstin = "07AAAAA0000A1Z5",
   onStartNewSale,
 }: PaymentBillModalProps) {
+  const [whatsappPhone, setWhatsappPhone] = useState("");
+  const [phoneError, setPhoneError] = useState("");
+  const [pdfNotice, setPdfNotice] = useState("");
+  const whatsappInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isOpen && order) {
+      setWhatsappPhone(order.customerPhone || "");
+      setPhoneError("");
+      setPdfNotice("");
+    }
+  }, [isOpen, order]);
+
   if (!isOpen || !order) return null;
 
   const handlePrint = () => {
@@ -95,6 +187,46 @@ export default function PaymentBillModal({
         hour: "2-digit",
         minute: "2-digit",
       });
+
+  const handleDownloadPdf = () => {
+    const fileName = downloadInvoicePdf({
+      order,
+      storeName,
+      storeAddress,
+      storePhone,
+      gstin,
+      formattedDate,
+      formattedTime,
+    });
+    setPdfNotice(`Saved ${fileName} to Downloads.`);
+    return fileName;
+  };
+
+  const handleSendWhatsApp = () => {
+    const formattedPhone = formatWhatsAppNumber(whatsappPhone);
+    if (!formattedPhone) {
+      setPhoneError("Please enter a valid 10-digit WhatsApp number.");
+      whatsappInputRef.current?.focus();
+      return;
+    }
+
+    setPhoneError("");
+    const fileName = handleDownloadPdf();
+    setPdfNotice(`Downloaded ${fileName} — attach it in the opened WhatsApp chat!`);
+
+    const invoiceText = buildWhatsAppInvoiceText({
+      order,
+      storeName,
+      storeAddress,
+      storePhone,
+      gstin,
+      formattedDate,
+      formattedTime,
+    });
+
+    const whatsappUrl = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(invoiceText)}`;
+    window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+  };
 
   return (
     <>
@@ -375,50 +507,112 @@ export default function PaymentBillModal({
                 )}
               </div>
 
-              {/* Invoice Barcode for Return / Exchange scanning */}
-              <div className="border-t border-dashed border-slate-200 pt-3 flex flex-col items-center">
-                <p className="text-[10px] text-slate-400 uppercase font-medium mb-1">
-                  Scan Barcode for Quick Return / Exchange
-                </p>
-                <BarcodeRenderer
-                  value={order.orderNumber}
-                  height={38}
-                  moduleWidth={1.3}
-                  showText={true}
-                />
-              </div>
-
               {/* Shop Footer Policy */}
-              <div className="text-center text-[10px] text-slate-400 pt-1">
+              <div className="border-t border-dashed border-slate-200 text-center text-[10px] text-slate-400 pt-3">
                 Thank you for your visit! Returns/Exchanges accepted within 7 days.
               </div>
             </div>
           </div>
 
           {/* Modal Actions */}
-          <div className="p-4 bg-white border-t border-slate-100 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="flex-1 flex items-center justify-center gap-2 py-3 px-4 bg-slate-900 hover:bg-black text-white font-bold text-xs rounded-2xl shadow-sm transition active:scale-95 cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print Bill / Receipt</span>
-            </button>
+          <div className="p-4 bg-white border-t border-slate-100 space-y-3">
+            {/* Optional Manual WhatsApp Invoice Section */}
+            <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="whatsapp-invoice-phone"
+                  className="text-[11px] font-bold text-emerald-900 flex items-center gap-1.5"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Send Invoice on WhatsApp (Optional)</span>
+                </label>
+                <span className="text-[10px] text-emerald-700 font-medium">
+                  Manual click only
+                </span>
+              </div>
 
-            {onStartNewSale && (
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Phone className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    ref={whatsappInputRef}
+                    id="whatsapp-invoice-phone"
+                    type="tel"
+                    value={whatsappPhone}
+                    onChange={(e) => {
+                      setWhatsappPhone(e.target.value);
+                      if (phoneError) setPhoneError("");
+                    }}
+                    placeholder="Customer WhatsApp number (e.g. 9876543210)"
+                    className="w-full pl-8 pr-7 py-2 bg-white border border-emerald-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 transition"
+                  />
+                  {whatsappPhone && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWhatsappPhone("");
+                        setPhoneError("");
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
+                      title="Clear number"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSendWhatsApp}
+                  className="flex items-center justify-center gap-1.5 py-2 px-3.5 bg-[#25D366] hover:bg-[#1ebe5d] text-white font-bold text-xs rounded-xl shadow-sm transition active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Send PDF + WhatsApp</span>
+                </button>
+              </div>
+
+              {phoneError && (
+                <p className="text-[11px] font-medium text-rose-600">{phoneError}</p>
+              )}
+              {pdfNotice && !phoneError && (
+                <p className="text-[11px] font-medium text-emerald-700">{pdfNotice}</p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  onClose();
-                  onStartNewSale();
-                }}
-                className="flex-1 flex items-center justify-center gap-2 py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-2xl shadow-md shadow-indigo-100 transition active:scale-95 cursor-pointer"
+                onClick={handleDownloadPdf}
+                className="flex items-center justify-center gap-1.5 py-3 px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-2xl transition active:scale-95 cursor-pointer"
+                title="Download Invoice PDF"
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>Next Customer (New Sale)</span>
+                <Download className="w-4 h-4" />
+                <span>PDF</span>
               </button>
-            )}
+
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="flex-1 flex items-center justify-center gap-2 py-3 px-4 bg-slate-900 hover:bg-black text-white font-bold text-xs rounded-2xl shadow-sm transition active:scale-95 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print Bill</span>
+              </button>
+
+              {onStartNewSale && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onStartNewSale();
+                  }}
+                  className="flex-1 flex items-center justify-center gap-2 py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-2xl shadow-md shadow-indigo-100 transition active:scale-95 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>New Sale</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
