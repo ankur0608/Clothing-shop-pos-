@@ -183,6 +183,7 @@ export default function BarcodeScannerModal({
                   const barcodes = await barcodeDetector.detect(videoRef.current);
                   if (barcodes && barcodes.length > 0) {
                     const detectedCode = barcodes[0].rawValue?.trim();
+<<<<<<< HEAD
                     const now = Date.now();
                     if (
                       detectedCode &&
@@ -194,6 +195,10 @@ export default function BarcodeScannerModal({
                       if (!fastScanModeRef.current) {
                         stopCamera();
                       }
+=======
+                    if (detectedCode) {
+                      stopCamera();
+>>>>>>> 017b3fad405fa377643c8b65af5e1857edeba4f8
                       handleLookup(detectedCode);
                     }
                   }
@@ -201,7 +206,11 @@ export default function BarcodeScannerModal({
                   // Ignore single frame detect error
                 }
               }
+<<<<<<< HEAD
             }, 150);
+=======
+            }, 250);
+>>>>>>> 017b3fad405fa377643c8b65af5e1857edeba4f8
           }
         } catch (detectorErr) {
           console.warn("BarcodeDetector initialization failed:", detectorErr);
