@@ -104,7 +104,7 @@ export default function MobileScannerPage() {
         });
 
         scanIntervalRef.current = setInterval(async () => {
-          if (videoRef.current && videoRef.current.readyState === 4) {
+          if (videoRef.current && videoRef.current.readyState >= 2) {
             try {
               const barcodes = await barcodeDetector.detect(videoRef.current);
               if (barcodes && barcodes.length > 0) {
@@ -126,7 +126,7 @@ export default function MobileScannerPage() {
               // Frame dropped or detection failed
             }
           }
-        }, 250);
+        }, 150);
       }
     } catch (err: any) {
       console.warn("Mobile camera error:", err);

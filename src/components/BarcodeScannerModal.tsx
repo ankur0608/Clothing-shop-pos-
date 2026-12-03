@@ -49,6 +49,8 @@ interface BarcodeScannerModalProps {
   onSelectProduct?: (product: MatchedProduct, variant?: MatchedVariant | null) => void;
   onOpenLabelModal?: (product: any) => void;
   actionButtonLabel?: string;
+  autoStartCamera?: boolean;
+  autoAddOnScan?: boolean;
 }
 
 export default function BarcodeScannerModal({
@@ -57,6 +59,8 @@ export default function BarcodeScannerModal({
   onSelectProduct,
   onOpenLabelModal,
   actionButtonLabel = "Add to Cart / Bill",
+  autoStartCamera = false,
+  autoAddOnScan = false,
 }: BarcodeScannerModalProps) {
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
@@ -64,6 +68,11 @@ export default function BarcodeScannerModal({
   const [scannedProduct, setScannedProduct] = useState<MatchedProduct | null>(null);
   const [scannedVariant, setScannedVariant] = useState<MatchedVariant | null>(null);
   const [matchType, setMatchType] = useState<"PRODUCT" | "VARIANT" | null>(null);
+
+  // Fast Scan State
+  const [fastScanMode, setFastScanMode] = useState(autoAddOnScan);
+  const [fastAddedMessage, setFastAddedMessage] = useState<string | null>(null);
+  const [fastAddedCount, setFastAddedCount] = useState(0);
 
   // Camera State
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -73,6 +82,13 @@ export default function BarcodeScannerModal({
   const streamRef = useRef<MediaStream | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const scanIntervalRef = useRef<any>(null);
+  const lastScannedCodeRef = useRef<string>("");
+  const lastScannedTimeRef = useRef<number>(0);
+  const fastScanModeRef = useRef<boolean>(autoAddOnScan);
+
+  useEffect(() => {
+    fastScanModeRef.current = fastScanMode;
+  }, [fastScanMode]);
 
   // Ensure stream is attached whenever camera becomes active and video element mounts
   useEffect(() => {
@@ -85,12 +101,19 @@ export default function BarcodeScannerModal({
     }
   }, [isCameraActive]);
 
-  // Focus input automatically when modal opens
+  // Focus input or auto-start camera when modal opens
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => {
-        inputRef.current?.focus();
-      }, 150);
+      setFastScanMode(autoAddOnScan);
+      setFastAddedCount(0);
+      setFastAddedMessage(null);
+      if (autoStartCamera) {
+        startCamera();
+      } else {
+        setTimeout(() => {
+          inputRef.current?.focus();
+        }, 150);
+      }
     } else {
       stopCamera();
       resetState();
@@ -160,8 +183,17 @@ export default function BarcodeScannerModal({
                   const barcodes = await barcodeDetector.detect(videoRef.current);
                   if (barcodes && barcodes.length > 0) {
                     const detectedCode = barcodes[0].rawValue?.trim();
-                    if (detectedCode) {
-                      stopCamera();
+                    const now = Date.now();
+                    if (
+                      detectedCode &&
+                      (detectedCode !== lastScannedCodeRef.current ||
+                        now - lastScannedTimeRef.current > 1500)
+                    ) {
+                      lastScannedCodeRef.current = detectedCode;
+                      lastScannedTimeRef.current = now;
+                      if (!fastScanModeRef.current) {
+                        stopCamera();
+                      }
                       handleLookup(detectedCode);
                     }
                   }
@@ -169,7 +201,7 @@ export default function BarcodeScannerModal({
                   // Ignore single frame detect error
                 }
               }
-            }, 250);
+            }, 150);
           }
         } catch (detectorErr) {
           console.warn("BarcodeDetector initialization failed:", detectorErr);
@@ -220,6 +252,18 @@ export default function BarcodeScannerModal({
 
       // Successful Scan!
       playScannerBeep(true);
+
+      if (fastScanModeRef.current && onSelectProduct) {
+        const variant = data.matchedVariant || null;
+        onSelectProduct(data.product, variant);
+        const variantLabel = variant ? ` (${variant.size}/${variant.color})` : "";
+        setFastAddedCount((c) => c + 1);
+        setFastAddedMessage(`Added ${data.product.name}${variantLabel} to bill!`);
+        setCode("");
+        setTimeout(() => setFastAddedMessage(null), 2500);
+        return;
+      }
+
       setScannedProduct(data.product);
       setScannedVariant(data.matchedVariant || null);
       setMatchType(data.matchType);
@@ -241,20 +285,20 @@ export default function BarcodeScannerModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-100 flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-2 sm:p-5 animate-in fade-in duration-200">
+      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl max-w-3xl w-full overflow-hidden border border-slate-200/80 flex flex-col max-h-[95dvh] sm:max-h-[92vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+        <div className="flex items-center justify-between px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 bg-slate-50/80 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-200 shrink-0">
               <ScanLine className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="font-bold text-slate-900 text-base">
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 text-sm sm:text-base truncate">
                 Barcode Scanner & Product Info
               </h3>
-              <p className="text-xs text-slate-500">
-                Scan product tag or type barcode to fetch real-time store details
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                Point camera at tag or type barcode / SKU to add items
               </p>
             </div>
           </div>
@@ -263,17 +307,18 @@ export default function BarcodeScannerModal({
               stopCamera();
               onClose();
             }}
-            className="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition"
+            className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-200/60 transition shrink-0 cursor-pointer"
+            title="Close scanner"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
           {/* Barcode Input & Scanner Mode Bar */}
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <div className="flex gap-2">
+          <form onSubmit={handleSubmit} className="space-y-2.5">
+            <div className="flex flex-col sm:flex-row gap-2">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -281,45 +326,76 @@ export default function BarcodeScannerModal({
                   type="text"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
-                  placeholder="Scan barcode gun or type code (e.g. 890123456789)..."
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:bg-white focus:outline-none focus:border-indigo-600"
+                  placeholder="Scan barcode gun or type SKU / barcode..."
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:bg-white focus:outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"
                 />
               </div>
 
-              <button
-                type="submit"
-                disabled={loading || !code.trim()}
-                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5"
-              >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Lookup"}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={loading || !code.trim()}
+                  className="flex-1 sm:flex-none px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Lookup"}
+                </button>
 
-              <button
-                type="button"
-                onClick={isCameraActive ? stopCamera : startCamera}
-                className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
-                  isCameraActive
-                    ? "bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100"
-                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                }`}
-                title="Toggle Camera Barcode Scanner"
-              >
-                <Camera className="w-4 h-4" />
-                <span>{isCameraActive ? "Stop Cam" : "Camera"}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={isCameraActive ? stopCamera : startCamera}
+                  className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    isCameraActive
+                      ? "bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100"
+                      : "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200"
+                  }`}
+                  title="Toggle Camera Barcode Scanner"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>{isCameraActive ? "Stop Cam" : "Start Cam"}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Hardware barcode guns work automatically on scan</span>
-              <span className="flex items-center gap-1 text-slate-500 font-medium">
-                <Volume2 className="w-3.5 h-3.5 text-indigo-500" /> Sound beep enabled
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span className="hidden sm:inline">Hardware barcode guns work automatically on scan</span>
+              <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-3">
+                {onSelectProduct && (
+                  <button
+                    type="button"
+                    onClick={() => setFastScanMode((prev) => !prev)}
+                    className={`px-2.5 py-1 rounded-lg font-bold text-[11px] border transition cursor-pointer ${
+                      fastScanMode
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-slate-50 text-slate-500 border-slate-200"
+                    }`}
+                    title="When ON, scanned items are added to the bill immediately without stopping the camera"
+                  >
+                    ⚡ Fast Auto-Add: {fastScanMode ? "ON" : "OFF"}
+                  </button>
+                )}
+                <span className="flex items-center gap-1 text-slate-500 font-medium">
+                  <Volume2 className="w-3.5 h-3.5 text-indigo-500" /> Beep ON
+                </span>
+              </div>
             </div>
           </form>
 
-          {/* Camera Viewfinder */}
+          {/* Fast-Added Success Toast */}
+          {fastAddedMessage && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 font-bold flex items-center justify-between gap-2 animate-in fade-in duration-150 shadow-xs">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{fastAddedMessage}</span>
+              </div>
+              <span className="bg-emerald-600 text-white text-[10px] px-2.5 py-0.5 rounded-full shrink-0">
+                {fastAddedCount} added
+              </span>
+            </div>
+          )}
+
+          {/* Big Responsive Camera Viewfinder */}
           {isCameraActive && (
-            <div className="relative rounded-2xl overflow-hidden bg-black border-2 border-indigo-600 aspect-video flex items-center justify-center shadow-inner">
+            <div className="relative rounded-2xl overflow-hidden bg-slate-950 border-2 border-indigo-500/80 min-h-[260px] sm:min-h-[360px] md:min-h-[400px] aspect-[4/3] sm:aspect-video w-full flex items-center justify-center shadow-xl">
               <video
                 ref={videoRef}
                 autoPlay
@@ -330,20 +406,27 @@ export default function BarcodeScannerModal({
                 }}
                 className="w-full h-full object-cover"
               />
-              {/* Scan Reticle & Line Animation */}
-              <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-6">
-                <div className="w-4/5 h-3/5 border-2 border-white/80 rounded-xl relative shadow-lg">
+
+              {/* Top-left Live Badge */}
+              <div className="absolute top-3 left-3 flex items-center gap-1.5 bg-black/65 backdrop-blur-md text-white text-[10px] font-bold px-2.5 py-1 rounded-full border border-white/15">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>LIVE CAMERA</span>
+              </div>
+
+              {/* Scan Reticle & Laser Line Overlay */}
+              <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-6 sm:p-10">
+                <div className="w-full max-w-sm sm:max-w-md h-36 sm:h-48 border border-white/40 bg-white/[0.03] rounded-2xl relative shadow-2xl">
                   {/* Corner brackets */}
-                  <div className="absolute -top-1 -left-1 w-4 h-4 border-t-4 border-l-4 border-indigo-500" />
-                  <div className="absolute -top-1 -right-1 w-4 h-4 border-t-4 border-r-4 border-indigo-500" />
-                  <div className="absolute -bottom-1 -left-1 w-4 h-4 border-b-4 border-l-4 border-indigo-500" />
-                  <div className="absolute -bottom-1 -right-1 w-4 h-4 border-b-4 border-r-4 border-indigo-500" />
+                  <div className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-indigo-400 rounded-tl-lg" />
+                  <div className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-indigo-400 rounded-tr-lg" />
+                  <div className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-indigo-400 rounded-bl-lg" />
+                  <div className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-indigo-400 rounded-br-lg" />
 
                   {/* Animated laser scan line */}
-                  <div className="w-full h-0.5 bg-rose-500 shadow-[0_0_8px_#f43f5e] animate-pulse absolute top-1/2 -translate-y-1/2" />
+                  <div className="w-[94%] left-[3%] h-0.5 bg-rose-500 shadow-[0_0_12px_2px_rgba(244,63,94,0.85)] animate-pulse absolute top-1/2 -translate-y-1/2 rounded-full" />
                 </div>
-                <p className="text-white text-xs font-semibold mt-3 bg-black/60 px-3 py-1 rounded-full backdrop-blur-sm">
-                  Point camera at product barcode
+                <p className="text-white text-[11px] sm:text-xs font-semibold mt-4 bg-black/70 px-4 py-1.5 rounded-full backdrop-blur-md border border-white/10">
+                  Align product barcode inside the box
                 </p>
               </div>
             </div>
@@ -602,17 +685,23 @@ export default function BarcodeScannerModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs text-slate-500">
-          <span>Press Enter after typing or use hardware scanner</span>
+        <div className="px-4 py-3 sm:px-6 sm:py-3.5 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between gap-3 text-xs text-slate-500 shrink-0">
+          <span className="truncate text-[11px] sm:text-xs">
+            Press Enter after typing or scan with camera
+          </span>
           <button
             type="button"
             onClick={() => {
               stopCamera();
               onClose();
             }}
-            className="px-3 py-1.5 font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition"
+            className={`px-5 py-2 font-bold rounded-xl transition cursor-pointer shrink-0 ${
+              fastAddedCount > 0
+                ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
+                : "bg-slate-200/70 hover:bg-slate-200 text-slate-700"
+            }`}
           >
-            Close
+            {fastAddedCount > 0 ? `Done (${fastAddedCount} Added)` : "Close"}
           </button>
         </div>
       </div>

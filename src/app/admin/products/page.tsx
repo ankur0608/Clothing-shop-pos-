@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Shirt,
   Plus,
@@ -634,13 +635,13 @@ export default function AdminProductsPage() {
             <span>Scan Barcode / Info</span>
           </button>
 
-          <button
-            onClick={openCreateModal}
+          <Link
+            href="/admin/products/new"
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Add New Product</span>
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -711,13 +712,13 @@ export default function AdminProductsPage() {
             <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
               You don&apos;t have any products in your inventory yet. Get started by adding your first clothing item with custom color and size pricing combos!
             </p>
-            <button
-              onClick={openCreateModal}
+            <Link
+              href="/admin/products/new"
               className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add Product</span>
-            </button>
+            </Link>
           </div>
         ) : (
           <div className="overflow-x-auto touch-scroll">

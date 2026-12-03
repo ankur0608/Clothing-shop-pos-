@@ -383,7 +383,7 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
       {/* ========================================================= */}
       {/* 3. MAIN CONTENT AREA & HEADER                            */}
       {/* ========================================================= */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header */}
         <header className="h-14 bg-white border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 shrink-0">
           <div className="flex items-center gap-3">
@@ -441,7 +441,7 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
         </header>
 
         {/* Page Body with clean full-width responsive layout */}
-        <main className="p-3 sm:p-5 lg:p-6 flex-1 w-full overflow-x-hidden touch-scroll pb-24 lg:pb-8">
+        <main className="p-3 sm:p-5 lg:p-6 flex-1 w-full overflow-x-clip touch-scroll pb-24 lg:pb-8">
           {children}
         </main>
       </div>

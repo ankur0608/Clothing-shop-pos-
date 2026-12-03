@@ -73,6 +73,7 @@ export default function AdminPOSPage() {
   const [couponLoading, setCouponLoading] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [manualDiscount, setManualDiscount] = useState<string>("0");
+  const [finalPriceInput, setFinalPriceInput] = useState<string>("");
   const [taxRate, setTaxRate] = useState<number>(5); // Default 5% apparel GST
 
   // Payment State
@@ -323,6 +324,7 @@ export default function AdminPOSPage() {
       setAppliedCoupon(null);
       setCouponCode("");
       setManualDiscount("0");
+      setFinalPriceInput("");
       setCashTendered("");
       barcodeInputRef.current?.focus();
     }
@@ -368,14 +370,31 @@ export default function AdminPOSPage() {
     setCouponError(null);
   };
 
-  // Total discounts
+  // Total discounts & Final Price Override
   const couponDiscountAmount = appliedCoupon ? Number(appliedCoupon.discountAmount || 0) : 0;
   const flatDiscount = Math.max(0, Number(manualDiscount) || 0);
-  const totalDiscount = Math.min(subtotal, couponDiscountAmount + flatDiscount);
+  const standardDiscount = Math.min(subtotal, couponDiscountAmount + flatDiscount);
+  const standardTaxable = Math.max(0, subtotal - standardDiscount);
+  const standardTaxAmount = (standardTaxable * taxRate) / 100;
+  const standardGrandTotal = Math.round((standardTaxable + standardTaxAmount) * 100) / 100;
 
-  const taxableAmount = Math.max(0, subtotal - totalDiscount);
-  const taxAmount = (taxableAmount * taxRate) / 100;
-  const grandTotal = Math.round((taxableAmount + taxAmount) * 100) / 100;
+  const hasFinalPriceOverride =
+    cart.length > 0 &&
+    finalPriceInput.trim() !== "" &&
+    !isNaN(Number(finalPriceInput)) &&
+    Number(finalPriceInput) >= 0;
+
+  let totalDiscount = standardDiscount;
+  let taxAmount = standardTaxAmount;
+  let grandTotal = standardGrandTotal;
+
+  if (hasFinalPriceOverride) {
+    const targetFinal = Math.max(0, Number(finalPriceInput));
+    const rawTaxable = taxRate > 0 ? targetFinal / (1 + taxRate / 100) : targetFinal;
+    totalDiscount = Math.max(0, Math.round((subtotal - rawTaxable) * 100) / 100);
+    taxAmount = Math.max(0, Math.round((targetFinal - rawTaxable) * 100) / 100);
+    grandTotal = Math.round(targetFinal * 100) / 100;
+  }
 
   // Cash Change Calculation
   const tendered = Number(cashTendered) || grandTotal;
@@ -475,6 +494,7 @@ export default function AdminPOSPage() {
     setCouponCode("");
     setAppliedCoupon(null);
     setManualDiscount("0");
+    setFinalPriceInput("");
     setCashTendered("");
     setCompletedOrder(null);
     setIsBillModalOpen(false);
@@ -896,6 +916,56 @@ export default function AdminPOSPage() {
               </div>
             </div>
 
+            {/* Final Price / Bargain Override Input */}
+            <div className="p-3 bg-indigo-50/50 border border-indigo-100 rounded-xl space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-bold text-indigo-950 uppercase tracking-wide flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Final Price (₹)</span>
+                </label>
+                <span className="text-[10px] font-semibold text-indigo-600 bg-white px-2 py-0.5 rounded-md border border-indigo-100">
+                  Optional • Auto-applies discount to all items
+                </span>
+              </div>
+              <div className="relative flex items-center gap-2">
+                <div className="relative flex-1">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
+                    ₹
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    disabled={cart.length === 0}
+                    value={finalPriceInput}
+                    onChange={(e) => setFinalPriceInput(e.target.value)}
+                    placeholder={
+                      cart.length > 0
+                        ? `Current total: ₹${standardGrandTotal.toFixed(0)} (Enter final price e.g. 1200)`
+                        : "Add items to set final price..."
+                    }
+                    className="w-full pl-7 pr-8 py-2 bg-white border border-indigo-200 rounded-xl text-xs font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 disabled:opacity-50"
+                  />
+                  {finalPriceInput && (
+                    <button
+                      type="button"
+                      onClick={() => setFinalPriceInput("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-600 text-sm font-bold cursor-pointer"
+                      title="Reset final price"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              </div>
+              {hasFinalPriceOverride && (
+                <div className="flex items-center justify-between text-[11px] text-emerald-700 font-bold pt-0.5">
+                  <span>✓ Final price set to ₹{grandTotal.toFixed(2)}</span>
+                  <span>Discount across all items: -₹{totalDiscount.toFixed(2)}</span>
+                </div>
+              )}
+            </div>
+
             {/* Calculations Breakdown */}
             <div className="border-t border-slate-100 pt-3 space-y-1.5 text-xs">
               <div className="flex justify-between text-slate-600">
@@ -1221,9 +1291,10 @@ export default function AdminPOSPage() {
       <BarcodeScannerModal
         isOpen={isScannerModalOpen}
         onClose={() => setIsScannerModalOpen(false)}
+        autoStartCamera={true}
+        autoAddOnScan={true}
         onSelectProduct={(prod, variant) => {
           addToCart(prod, variant);
-          setIsScannerModalOpen(false);
         }}
         onOpenLabelModal={(prod) => {
           setLabelProduct(prod);
