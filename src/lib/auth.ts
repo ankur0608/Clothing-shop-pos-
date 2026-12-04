@@ -1,7 +1,9 @@
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
+import { isShopApproved } from "./rbac";
 
 const jwtSecretEnv = process.env.JWT_SECRET;
 if (!jwtSecretEnv && process.env.NODE_ENV === "production") {
@@ -61,7 +63,26 @@ export async function getAdminSession() {
       id: true,
       name: true,
       email: true,
+      mobile: true,
       role: true,
+      approvalStatus: true,
+      approvedAt: true,
+      rejectionReason: true,
+      shopId: true,
+      shop: {
+        select: {
+          id: true,
+          name: true,
+          address: true,
+          city: true,
+          state: true,
+          pincode: true,
+          mobile: true,
+          email: true,
+          gstin: true,
+          currency: true,
+        },
+      },
       isOnline: true,
       isActive: true,
       lastLoginAt: true,
@@ -76,4 +97,31 @@ export async function getAdminSession() {
     admin,
     logId: payload.logId,
   };
+}
+
+export async function requireApprovedShopSession() {
+  const session = await getAdminSession();
+  if (!session) {
+    return {
+      session: null,
+      errorResponse: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  }
+
+  if (!isShopApproved(session.admin)) {
+    return {
+      session: null,
+      errorResponse: NextResponse.json(
+        {
+          error:
+            session.admin.approvalStatus === "REJECTED"
+              ? "Your shop registration was rejected by Super Admin."
+              : "Your shop account is pending Super Admin approval.",
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { session, errorResponse: null };
 }

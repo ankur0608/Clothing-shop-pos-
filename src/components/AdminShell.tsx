@@ -19,14 +19,38 @@ import {
   Receipt,
   RotateCcw,
   Barcode,
+  ShieldCheck,
+  User,
+  Users,
+  Clock,
 } from "lucide-react";
+import {
+  canAccessAdminRoute,
+  getDefaultRouteForAdmin,
+  getRoleDisplayName,
+  isShopApproved,
+} from "@/lib/rbac";
 
 interface AdminShellProps {
   admin: {
     id: string;
     name: string;
     email: string;
+    mobile?: string | null;
     role: string;
+    approvalStatus?: string | null;
+    rejectionReason?: string | null;
+    shop?: {
+      id: string;
+      name: string;
+      address: string;
+      city?: string | null;
+      state?: string | null;
+      pincode?: string | null;
+      mobile: string;
+      email?: string | null;
+      gstin?: string | null;
+    } | null;
     isOnline: boolean;
   };
   children: React.ReactNode;
@@ -79,48 +103,140 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
     }
   };
 
-  const navItems = [
-    {
-      label: "Dashboard",
-      href: "/admin/dashboard",
-      icon: LayoutDashboard,
-    },
-    {
-      label: "POS Billing",
-      href: "/admin/pos",
-      icon: ScanLine,
-    },
-    {
-      label: "Sales & Invoices",
-      href: "/admin/orders",
-      icon: Receipt,
-    },
-    {
-      label: "Returns & Exchanges",
-      href: "/admin/returns",
-      icon: RotateCcw,
-    },
-    {
-      label: "Products",
-      href: "/admin/products",
-      icon: Shirt,
-    },
-    {
-      label: "Barcode Labels",
-      href: "/admin/barcodes",
-      icon: Barcode,
-    },
-    {
-      label: "Coupons",
-      href: "/admin/coupons",
-      icon: TicketPercent,
-    },
-    {
-      label: "Admin Logs",
-      href: "/admin/logs",
-      icon: ClipboardList,
-    },
-  ];
+  const approved = isShopApproved(admin);
+  const routeAllowed = canAccessAdminRoute(admin, pathname);
+  const defaultRoute = getDefaultRouteForAdmin(admin);
+
+  useEffect(() => {
+    if (!routeAllowed) {
+      router.replace(defaultRoute);
+    }
+  }, [routeAllowed, defaultRoute, router]);
+
+  const navItems = (() => {
+    if (admin.role === "SUPER_ADMIN") {
+      return [
+        {
+          label: "Approvals & Shops",
+          href: "/admin/admins",
+          icon: ShieldCheck,
+        },
+        {
+          label: "Dashboard",
+          href: "/admin/dashboard",
+          icon: LayoutDashboard,
+        },
+        {
+          label: "Admin Logs",
+          href: "/admin/logs",
+          icon: ClipboardList,
+        },
+        {
+          label: "My Profile",
+          href: "/admin/profile",
+          icon: User,
+        },
+      ];
+    }
+
+    if (!approved) {
+      return [
+        {
+          label: "Approval Status",
+          href: "/admin/pending-approval",
+          icon: Clock,
+        },
+        {
+          label: "My Profile",
+          href: "/admin/profile",
+          icon: User,
+        },
+      ];
+    }
+
+    if (admin.role === "SUB_ADMIN") {
+      return [
+        {
+          label: "POS Billing",
+          href: "/admin/pos",
+          icon: ScanLine,
+        },
+        {
+          label: "Sales & Invoices",
+          href: "/admin/orders",
+          icon: Receipt,
+        },
+        {
+          label: "Customers & Orders",
+          href: "/admin/customers",
+          icon: Users,
+        },
+        {
+          label: "Returns & Exchanges",
+          href: "/admin/returns",
+          icon: RotateCcw,
+        },
+        {
+          label: "My Profile",
+          href: "/admin/profile",
+          icon: User,
+        },
+      ];
+    }
+
+    return [
+      {
+        label: "Dashboard",
+        href: "/admin/dashboard",
+        icon: LayoutDashboard,
+      },
+      {
+        label: "POS Billing",
+        href: "/admin/pos",
+        icon: ScanLine,
+      },
+      {
+        label: "Sales & Invoices",
+        href: "/admin/orders",
+        icon: Receipt,
+      },
+      {
+        label: "Customers & Orders",
+        href: "/admin/customers",
+        icon: Users,
+      },
+      {
+        label: "Returns & Exchanges",
+        href: "/admin/returns",
+        icon: RotateCcw,
+      },
+      {
+        label: "Products",
+        href: "/admin/products",
+        icon: Shirt,
+      },
+      {
+        label: "Barcode Labels",
+        href: "/admin/barcodes",
+        icon: Barcode,
+      },
+      {
+        label: "Coupons",
+        href: "/admin/coupons",
+        icon: TicketPercent,
+      },
+      {
+        label: "Admin Logs",
+        href: "/admin/logs",
+        icon: ClipboardList,
+      },
+      {
+        label: "My Profile",
+        href: "/admin/profile",
+        icon: User,
+      },
+    ];
+  })();
 
   return (
     <div className="min-h-screen bg-slate-50 flex font-sans text-slate-800 antialiased">
@@ -140,7 +256,7 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
         >
           <div className="flex items-center gap-3 min-w-0">
             <Link
-              href="/admin/dashboard"
+              href={defaultRoute}
               className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-100 shrink-0 hover:bg-indigo-700 transition"
               title="Clothing POS Admin"
             >
@@ -149,10 +265,10 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
             {!desktopCollapsed && (
               <div className="min-w-0">
                 <h1 className="font-bold text-slate-900 tracking-tight text-sm leading-tight truncate">
-                  Clothing POS
+                  {admin.shop?.name || "Clothing POS"}
                 </h1>
                 <p className="text-[11px] text-slate-400 font-medium truncate">
-                  Admin Portal
+                  {getRoleDisplayName(admin.role)}
                 </p>
               </div>
             )}
@@ -220,10 +336,14 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
                 </span>
               </div>
 
-              <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 shadow-2xs mb-2.5">
+              <Link
+                href="/admin/profile"
+                className="block bg-white border border-slate-200/80 rounded-xl p-2.5 shadow-2xs mb-2.5 hover:border-indigo-300 hover:bg-indigo-50/40 transition cursor-pointer"
+                title="View My Profile"
+              >
                 <p className="text-xs font-bold text-slate-900 truncate">{admin.name}</p>
                 <p className="text-[11px] text-slate-400 truncate">{admin.email}</p>
-              </div>
+              </Link>
 
               <button
                 onClick={handleLogout}
@@ -240,12 +360,13 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
             </>
           ) : (
             <div className="flex flex-col items-center gap-2">
-              <div
-                className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center cursor-default"
-                title={`${admin.name} (${admin.email})`}
+              <Link
+                href="/admin/profile"
+                className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center hover:bg-indigo-200 transition cursor-pointer"
+                title={`${admin.name} (${admin.email}) - View Profile`}
               >
                 {admin.name.charAt(0).toUpperCase()}
-              </div>
+              </Link>
               <button
                 onClick={handleLogout}
                 disabled={loggingOut}
@@ -360,10 +481,14 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
             </span>
           </div>
 
-          <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 shadow-2xs mb-2.5">
+          <Link
+            href="/admin/profile"
+            className="block bg-white border border-slate-200/80 rounded-xl p-2.5 shadow-2xs mb-2.5 hover:border-indigo-300 hover:bg-indigo-50/40 transition cursor-pointer"
+            title="View My Profile"
+          >
             <p className="text-xs font-bold text-slate-900 truncate">{admin.name}</p>
             <p className="text-[11px] text-slate-400 truncate">{admin.email}</p>
-          </div>
+          </Link>
 
           <button
             onClick={handleLogout}
@@ -422,27 +547,65 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Online Status Pill */}
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/90 text-emerald-700 text-[11px] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
-              <span className="hidden xs:inline">POS Ready</span>
-            </div>
+            {/* Status Pill */}
+            {approved ? (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/90 text-emerald-700 text-[11px] font-semibold">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+                <span className="hidden xs:inline">
+                  {admin.role === "SUPER_ADMIN" ? "Super Admin" : "POS Ready"}
+                </span>
+              </div>
+            ) : (
+              <div
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${
+                  admin.approvalStatus === "REJECTED"
+                    ? "bg-rose-50 border-rose-200/90 text-rose-700"
+                    : "bg-amber-50 border-amber-200/90 text-amber-700"
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    admin.approvalStatus === "REJECTED"
+                      ? "bg-rose-500"
+                      : "bg-amber-500 animate-pulse"
+                  }`}
+                ></span>
+                <span className="hidden xs:inline">
+                  {admin.approvalStatus === "REJECTED"
+                    ? "Rejected"
+                    : "Pending Approval"}
+                </span>
+              </div>
+            )}
 
             {/* Admin initials or badge */}
-            <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+            <Link
+              href="/admin/profile"
+              className="flex items-center gap-2 pl-2 border-l border-slate-200 hover:opacity-80 transition"
+              title="View My Profile"
+            >
               <div className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center">
                 {admin.name.charAt(0).toUpperCase()}
               </div>
               <span className="hidden sm:inline text-xs font-semibold text-slate-700 max-w-[120px] truncate">
                 {admin.name}
               </span>
-            </div>
+            </Link>
           </div>
         </header>
 
         {/* Page Body with clean full-width responsive layout */}
         <main className="p-3 sm:p-5 lg:p-6 flex-1 w-full overflow-x-clip touch-scroll pb-24 lg:pb-8">
-          {children}
+          {routeAllowed ? (
+            children
+          ) : (
+            <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6">
+              <Loader2 className="w-7 h-7 text-indigo-600 animate-spin mb-3" />
+              <p className="text-sm font-semibold text-slate-700">
+                Redirecting to your authorized workspace...
+              </p>
+            </div>
+          )}
         </main>
       </div>
 
@@ -453,95 +616,35 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
         className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 lg:hidden shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-1.5 py-1.5 flex items-center justify-around select-none print:hidden"
         aria-label="Mobile Bottom Navigation"
       >
-        <Link
-          href="/admin/dashboard"
-          className={`flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition ${
-            pathname === "/admin/dashboard"
-              ? "text-indigo-600 font-bold"
-              : "text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <div
-            className={`p-1 rounded-xl transition ${
-              pathname === "/admin/dashboard" ? "bg-indigo-50 text-indigo-600" : ""
-            }`}
-          >
-            <LayoutDashboard className="w-5 h-5" />
-          </div>
-          <span className="text-[10px] font-semibold mt-0.5 tracking-tight">Home</span>
-        </Link>
+        {navItems.slice(0, 5).map((item) => {
+          const Icon = item.icon;
+          const isActive =
+            pathname === item.href ||
+            (item.href !== "/admin/dashboard" && pathname.startsWith(item.href));
 
-        <Link
-          href="/admin/pos"
-          className={`flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition ${
-            pathname.startsWith("/admin/pos")
-              ? "text-indigo-600 font-bold"
-              : "text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <div
-            className={`p-1 rounded-xl transition ${
-              pathname.startsWith("/admin/pos") ? "bg-indigo-50 text-indigo-600" : ""
-            }`}
-          >
-            <ScanLine className="w-5 h-5" />
-          </div>
-          <span className="text-[10px] font-semibold mt-0.5 tracking-tight">POS</span>
-        </Link>
-
-        <Link
-          href="/admin/orders"
-          className={`flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition ${
-            pathname.startsWith("/admin/orders")
-              ? "text-indigo-600 font-bold"
-              : "text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <div
-            className={`p-1 rounded-xl transition ${
-              pathname.startsWith("/admin/orders") ? "bg-indigo-50 text-indigo-600" : ""
-            }`}
-          >
-            <Receipt className="w-5 h-5" />
-          </div>
-          <span className="text-[10px] font-semibold mt-0.5 tracking-tight">Sales</span>
-        </Link>
-
-        <Link
-          href="/admin/products"
-          className={`flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition ${
-            pathname.startsWith("/admin/products")
-              ? "text-indigo-600 font-bold"
-              : "text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <div
-            className={`p-1 rounded-xl transition ${
-              pathname.startsWith("/admin/products") ? "bg-indigo-50 text-indigo-600" : ""
-            }`}
-          >
-            <Shirt className="w-5 h-5" />
-          </div>
-          <span className="text-[10px] font-semibold mt-0.5 tracking-tight">Products</span>
-        </Link>
-
-        <Link
-          href="/admin/barcodes"
-          className={`flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition ${
-            pathname.startsWith("/admin/barcodes")
-              ? "text-indigo-600 font-bold"
-              : "text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <div
-            className={`p-1 rounded-xl transition ${
-              pathname.startsWith("/admin/barcodes") ? "bg-indigo-50 text-indigo-600" : ""
-            }`}
-          >
-            <Barcode className="w-5 h-5" />
-          </div>
-          <span className="text-[10px] font-semibold mt-0.5 tracking-tight">Barcodes</span>
-        </Link>
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition ${
+                isActive
+                  ? "text-indigo-600 font-bold"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <div
+                className={`p-1 rounded-xl transition ${
+                  isActive ? "bg-indigo-50 text-indigo-600" : ""
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+              </div>
+              <span className="text-[10px] font-semibold mt-0.5 tracking-tight truncate max-w-[68px]">
+                {item.label.split(" ")[0]}
+              </span>
+            </Link>
+          );
+        })}
       </nav>
     </div>
   );

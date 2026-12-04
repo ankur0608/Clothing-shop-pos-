@@ -192,10 +192,14 @@ export default function AdminSidebar({ admin }: AdminSidebarProps) {
               </span>
             </div>
 
-            <div className="bg-white border border-slate-200/80 rounded-xl p-3 shadow-xs mb-2">
+            <Link
+              href="/admin/profile"
+              className="block bg-white border border-slate-200/80 rounded-xl p-3 shadow-xs mb-2 hover:border-indigo-300 hover:bg-indigo-50/40 transition cursor-pointer"
+              title="View My Profile"
+            >
               <p className="text-xs font-bold text-slate-900 truncate">{admin.name}</p>
               <p className="text-[11px] text-slate-400 truncate">{admin.email}</p>
-            </div>
+            </Link>
 
             <button
               onClick={handleLogout}
@@ -212,12 +216,13 @@ export default function AdminSidebar({ admin }: AdminSidebarProps) {
           </>
         ) : (
           <div className="flex flex-col items-center gap-2">
-            <div
-              className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center cursor-default"
-              title={`${admin.name} (${admin.email})`}
+            <Link
+              href="/admin/profile"
+              className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center hover:bg-indigo-200 transition cursor-pointer"
+              title={`${admin.name} (${admin.email}) - View Profile`}
             >
               {admin.name.charAt(0).toUpperCase()}
-            </div>
+            </Link>
             <button
               onClick={handleLogout}
               disabled={loggingOut}

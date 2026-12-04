@@ -7,12 +7,38 @@ datasource db {
     provider = "postgresql"
 }
 
+model Shop {
+    id        String   @id @default(cuid())
+    name      String
+    address   String
+    city      String?
+    state     String?
+    pincode   String?
+    mobile    String
+    email     String?
+    gstin     String?
+    currency  String   @default("INR")
+    admins    Admin[]
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+}
+
 model Admin {
     id           String          @id @default(cuid())
     name         String
     email        String          @unique
+    mobile       String?
     password     String          // Hashed password
-    role         String          @default("SUPER_ADMIN") // SUPER_ADMIN, ADMIN, etc.
+    role            String          @default("ADMIN") // SUPER_ADMIN, ADMIN, SUB_ADMIN
+    approvalStatus  String          @default("APPROVED") // PENDING, APPROVED, REJECTED
+    approvedAt      DateTime?
+    approvedById    String?
+    rejectionReason String?
+    shopId          String?
+    shop         Shop?           @relation(fields: [shopId], references: [id], onDelete: SetNull)
+    createdById  String?
+    createdBy    Admin?          @relation("AdminHierarchy", fields: [createdById], references: [id], onDelete: SetNull)
+    subAdmins    Admin[]         @relation("AdminHierarchy")
     isOnline     Boolean         @default(false)         // Online/Offline status (true = online, false = offline)
     isActive     Boolean         @default(true)          // Account active status (true = allowed to login)
     lastLoginAt  DateTime?       // Timestamp of the most recent login
@@ -22,6 +48,9 @@ model Admin {
     returns      Return[]        // Returns handled by this admin
     createdAt    DateTime        @default(now())
     updatedAt    DateTime        @updatedAt
+
+    @@index([shopId])
+    @@index([createdById])
 }
 
 model AdminLoginLog {

@@ -76,6 +76,7 @@ export async function POST(req: NextRequest) {
         name: true,
         email: true,
         role: true,
+        approvalStatus: true,
         isOnline: true,
         lastLoginAt: true,
         lastLogoutAt: true,

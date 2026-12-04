@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Mail,
@@ -14,6 +15,7 @@ import {
   AlertCircle,
   CheckCircle2,
 } from "lucide-react";
+import { getDefaultRouteForAdmin } from "@/lib/rbac";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -44,9 +46,14 @@ export default function LoginPage() {
         throw new Error(data.error || "Login failed");
       }
 
-      setSuccess("Authentication successful! Opening dashboard...");
+      const targetRoute = data.admin
+        ? getDefaultRouteForAdmin(data.admin)
+        : "/admin/dashboard";
+
+      setSuccess("Authentication successful! Redirecting...");
       setTimeout(() => {
-        router.push("/admin/dashboard");
+        router.push(targetRoute);
+        router.refresh();
       }, 600);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "An unexpected error occurred";
@@ -170,6 +177,16 @@ export default function LoginPage() {
               )}
             </button>
           </form>
+
+          <div className="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
+            Setting up a new clothing shop?{" "}
+            <Link
+              href="/register"
+              className="font-semibold text-indigo-600 hover:text-indigo-700 hover:underline"
+            >
+              Register as Super Admin
+            </Link>
+          </div>
         </div>
 
         {/* Footer */}

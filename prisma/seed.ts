@@ -24,6 +24,8 @@ async function main() {
     where: { email },
     update: {
       password: hashedPassword,
+      role,
+      approvalStatus: "APPROVED",
       isActive: true,
     },
     create: {
@@ -31,6 +33,7 @@ async function main() {
       email,
       password: hashedPassword,
       role,
+      approvalStatus: "APPROVED",
       isActive: true,
       isOnline: false,
     },

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAdminSession } from "@/lib/auth";
+import { requireApprovedShopSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +44,9 @@ function getRange(period: string): { start: Date | null; end: Date | null } {
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getAdminSession();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const { session, errorResponse } = await requireApprovedShopSession();
+    if (errorResponse || !session) {
+      return errorResponse!;
     }
 
     const { searchParams } = new URL(req.url);

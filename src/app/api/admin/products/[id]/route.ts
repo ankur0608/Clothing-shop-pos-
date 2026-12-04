@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAdminSession } from "@/lib/auth";
+import { requireApprovedShopSession } from "@/lib/auth";
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getAdminSession();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const { session, errorResponse } = await requireApprovedShopSession();
+    if (errorResponse || !session) {
+      return errorResponse!;
     }
 
     const { id } = await params;
@@ -48,9 +48,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getAdminSession();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const { session, errorResponse } = await requireApprovedShopSession();
+    if (errorResponse || !session) {
+      return errorResponse!;
     }
 
     const { id } = await params;
@@ -173,9 +173,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getAdminSession();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const { session, errorResponse } = await requireApprovedShopSession();
+    if (errorResponse || !session) {
+      return errorResponse!;
     }
 
     const { id } = await params;
