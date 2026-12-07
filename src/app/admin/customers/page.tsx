@@ -56,6 +56,8 @@ interface OrderData {
   taxRate: number;
   taxAmount: number;
   totalAmount: number;
+  returnedAmount?: number;
+  netAmount?: number;
   paymentMethod: string;
   paymentStatus: string;
   amountPaid: number;
@@ -75,6 +77,8 @@ interface CustomerProfile {
   isWalkIn: boolean;
   totalOrders: number;
   totalSpent: number;
+  totalRefunded?: number;
+  totalReturnsCount?: number;
   firstOrderDate: string;
   lastOrderDate: string;
   paymentBreakdown: {
@@ -557,6 +561,11 @@ export default function AdminCustomersPage() {
                               Repeat Customer ({customer.totalOrders} visits)
                             </span>
                           )}
+                          {(customer.totalReturnsCount || 0) > 0 && (
+                            <span className="bg-rose-50 text-rose-700 text-[10px] font-bold px-2 py-0.5 rounded-full border border-rose-200">
+                              {customer.totalReturnsCount} Return{customer.totalReturnsCount === 1 ? "" : "s"} (-₹{(customer.totalRefunded || 0).toFixed(2)})
+                            </span>
+                          )}
                         </div>
 
                         {/* Contact details */}
@@ -675,16 +684,26 @@ export default function AdminCustomersPage() {
                                     Coupon: {order.couponCode} (-₹{order.discountAmount.toFixed(2)})
                                   </span>
                                 )}
+                                {(order.returnedAmount || 0) > 0 && (
+                                  <span className="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded text-[10px] font-bold">
+                                    Returned (-₹{(order.returnedAmount || 0).toFixed(2)})
+                                  </span>
+                                )}
                               </div>
 
                               <div className="flex items-center gap-3">
                                 <div className="text-right">
                                   <span className="text-[10px] text-slate-400 block uppercase font-bold">
-                                    Grand Total
+                                    {(order.returnedAmount || 0) > 0 ? "Net Total" : "Grand Total"}
                                   </span>
                                   <span className="text-base font-black text-slate-900">
-                                    ₹{order.totalAmount.toFixed(2)}
+                                    ₹{(order.netAmount ?? order.totalAmount).toFixed(2)}
                                   </span>
+                                  {(order.returnedAmount || 0) > 0 && (
+                                    <span className="block text-[10px] text-slate-400 line-through">
+                                      ₹{order.totalAmount.toFixed(2)}
+                                    </span>
+                                  )}
                                 </div>
                                 <button
                                   type="button"
@@ -775,6 +794,33 @@ export default function AdminCustomersPage() {
                                 </tbody>
                               </table>
                             </div>
+
+                            {order.returns && order.returns.length > 0 && (
+                              <div className="bg-rose-50/70 border border-rose-200/80 rounded-lg p-3 space-y-1.5">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-800 block">
+                                  Returns & Refunds ({order.returns.length})
+                                </span>
+                                <div className="space-y-1">
+                                  {order.returns.map((ret: any) => (
+                                    <div
+                                      key={ret.id}
+                                      className="flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900"
+                                    >
+                                      <span>
+                                        <span className="font-mono font-bold">{ret.returnNumber}</span>{" "}
+                                        • {ret.productName} × {ret.quantity || 1}{" "}
+                                        <span className="text-[10px] text-rose-700">
+                                          ({ret.condition || "SELLABLE"} • {ret.refundMethod || "CASH"})
+                                        </span>
+                                      </span>
+                                      <span className="font-bold">
+                                        -₹{Number(ret.refundAmount || 0).toFixed(2)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -814,7 +860,12 @@ export default function AdminCustomersPage() {
                   {allOrders.map((order) => (
                     <tr key={order.id} className="hover:bg-slate-50/80 transition">
                       <td className="px-4 py-3.5 font-mono font-bold text-indigo-600">
-                        {order.orderNumber}
+                        <span className="block">{order.orderNumber}</span>
+                        {(order.returnedAmount || 0) > 0 && (
+                          <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold font-sans">
+                            Returned (-₹{(order.returnedAmount || 0).toFixed(2)})
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-slate-600">
                         {new Date(order.createdAt).toLocaleDateString("en-IN", {
@@ -870,7 +921,12 @@ export default function AdminCustomersPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-right font-extrabold text-slate-900 text-sm">
-                        ₹{order.totalAmount.toFixed(2)}
+                        ₹{(order.netAmount ?? order.totalAmount).toFixed(2)}
+                        {(order.returnedAmount || 0) > 0 && (
+                          <span className="block text-[10px] font-normal text-slate-400 line-through">
+                            ₹{order.totalAmount.toFixed(2)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-center">
                         <button

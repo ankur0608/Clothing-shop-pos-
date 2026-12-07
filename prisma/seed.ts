@@ -40,40 +40,46 @@ async function main() {
   });
 
   // 2. Seed Sample Product
-  const sampleProduct = await prisma.product.upsert({
+  let sampleProduct = await prisma.product.findFirst({
     where: { sku: "TSH-COT-BLK-01" },
-    update: {},
-    create: {
-      name: "Classic Cotton Crewneck T-Shirt",
-      sku: "TSH-COT-BLK-01",
-      barcode: "890123456789",
-      category: "Men",
-      price: 24.99,
-      costPrice: 9.5,
-      size: "L",
-      color: "Black",
-      stock: 45,
-      isActive: true,
-    },
   });
+  if (!sampleProduct) {
+    sampleProduct = await prisma.product.create({
+      data: {
+        name: "Classic Cotton Crewneck T-Shirt",
+        sku: "TSH-COT-BLK-01",
+        barcode: "890123456789",
+        category: "Men",
+        price: 24.99,
+        costPrice: 9.5,
+        size: "L",
+        color: "Black",
+        stock: 45,
+        isActive: true,
+      },
+    });
+  }
 
   // 3. Seed Sample Coupon
-  const sampleCoupon = await prisma.coupon.upsert({
+  let sampleCoupon = await prisma.coupon.findFirst({
     where: { code: "WELCOME20" },
-    update: {},
-    create: {
-      code: "WELCOME20",
-      description: "20% off for first-time store shoppers",
-      discountType: "PERCENTAGE",
-      discountValue: 20,
-      minOrderAmount: 40,
-      startDate: new Date(),
-      endDate: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000), // 60 days validity
-      usageLimit: 200,
-      usedCount: 14,
-      isActive: true,
-    },
   });
+  if (!sampleCoupon) {
+    sampleCoupon = await prisma.coupon.create({
+      data: {
+        code: "WELCOME20",
+        description: "20% off for first-time store shoppers",
+        discountType: "PERCENTAGE",
+        discountValue: 20,
+        minOrderAmount: 40,
+        startDate: new Date(),
+        endDate: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000), // 60 days validity
+        usageLimit: 200,
+        usedCount: 14,
+        isActive: true,
+      },
+    });
+  }
 
   console.log("\n=========================================");
   console.log(" Database Seeded Successfully!");

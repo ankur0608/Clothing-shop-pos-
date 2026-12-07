@@ -21,10 +21,13 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const shopId = session.admin.shopId || "__no_shop__";
+
     // 1. Try finding by variant barcode or variant SKU
     const matchedVariant = await prisma.productVariant.findFirst({
       where: {
         OR: [{ barcode: code }, { sku: code }],
+        product: { shopId },
       },
       include: {
         product: {
@@ -59,6 +62,7 @@ export async function GET(req: NextRequest) {
     // 2. Try finding by product barcode or product SKU
     const matchedProduct = await prisma.product.findFirst({
       where: {
+        shopId,
         OR: [{ barcode: code }, { sku: code }],
       },
       include: {

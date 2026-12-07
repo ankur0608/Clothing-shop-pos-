@@ -8,6 +8,13 @@ export async function GET(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
+    if (!session.admin.shopId) {
+      return NextResponse.json(
+        { error: "No shop assigned to your account." },
+        { status: 400 }
+      );
+    }
+    const shopId = session.admin.shopId;
 
     if (!prisma?.coupon) {
       console.warn("Prisma Coupon model not initialized. Returning fallback empty array.");
@@ -25,8 +32,9 @@ export async function GET(req: NextRequest) {
     const skip = (page - 1) * limit;
 
     const [totalCount, coupons] = await Promise.all([
-      prisma.coupon.count(),
+      prisma.coupon.count({ where: { shopId } }),
       prisma.coupon.findMany({
+        where: { shopId },
         ...(hasPagination ? { skip, take: limit } : {}),
         orderBy: { createdAt: "desc" },
       }),
@@ -64,6 +72,13 @@ export async function POST(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
+    if (!session.admin.shopId) {
+      return NextResponse.json(
+        { error: "No shop assigned to your account." },
+        { status: 400 }
+      );
+    }
+    const shopId = session.admin.shopId;
 
     const body = await req.json();
     const {
@@ -89,9 +104,9 @@ export async function POST(req: NextRequest) {
 
     const cleanCode = code.trim().toUpperCase();
 
-    // Check existing code
-    const existing = await prisma.coupon.findUnique({
-      where: { code: cleanCode },
+    // Check existing code within this shop
+    const existing = await prisma.coupon.findFirst({
+      where: { shopId, code: cleanCode },
     });
     if (existing) {
       return NextResponse.json(
@@ -110,6 +125,7 @@ export async function POST(req: NextRequest) {
 
     const coupon = await prisma.coupon.create({
       data: {
+        shopId,
         code: cleanCode,
         description: description?.trim() || null,
         discountType: discountType === "FIXED" ? "FIXED" : "PERCENTAGE",

@@ -138,7 +138,34 @@ function AddOrEditProductContent() {
   // Submission state
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorDetails, setErrorDetails] = useState<string[]>([]);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const formatFriendlyError = (msg?: string | null) => {
+    if (!msg) return "Something went wrong while saving. Please try again.";
+    const lower = msg.toLowerCase();
+    if (
+      lower.includes("prisma.") ||
+      lower.includes("invocation") ||
+      lower.includes("unknown argument") ||
+      lower.includes("invalid `") ||
+      msg.length > 220
+    ) {
+      return "Unable to save product right now. Please try again.";
+    }
+    return msg;
+  };
+
+  // Auto-dismiss popup messages after 4.5 seconds
+  useEffect(() => {
+    if (!errorMsg && !successMsg) return;
+    const timer = setTimeout(() => {
+      setErrorMsg(null);
+      setErrorDetails([]);
+      setSuccessMsg(null);
+    }, 4500);
+    return () => clearTimeout(timer);
+  }, [errorMsg, successMsg]);
 
   // Load existing product when in Edit mode (?edit=<id>)
   useEffect(() => {
@@ -367,26 +394,29 @@ function AddOrEditProductContent() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setErrorDetails([]);
     setSuccessMsg(null);
 
-    if (!name.trim()) {
-      setErrorMsg("Product name is required.");
-      return;
-    }
-    if (!sku.trim()) {
-      setErrorMsg("Style / Product SKU is required.");
-      return;
-    }
-    if (!category.trim()) {
-      setErrorMsg("Please choose a category.");
-      return;
-    }
+    const issues: string[] = [];
+    if (!name.trim()) issues.push("Product name is missing.");
+    if (!sku.trim()) issues.push("Style / Product SKU is missing.");
+    if (!category.trim()) issues.push("Category is not selected.");
     if (!sellingPrice || Number(sellingPrice) <= 0) {
-      setErrorMsg("Please enter a valid selling price.");
-      return;
+      issues.push("Selling price must be greater than 0.");
     }
-    if (selectedSizes.length === 0 || selectedColors.length === 0) {
-      setErrorMsg("Please select at least one size and one colour.");
+    if (costPrice && Number(costPrice) < 0) {
+      issues.push("Cost price cannot be negative.");
+    }
+    if (selectedSizes.length === 0) issues.push("Select at least one size.");
+    if (selectedColors.length === 0) issues.push("Select at least one colour.");
+
+    if (issues.length > 0) {
+      setErrorMsg(
+        issues.length === 1
+          ? issues[0]
+          : `Please fix ${issues.length} fields before saving:`
+      );
+      setErrorDetails(issues.length > 1 ? issues : []);
       return;
     }
 
@@ -455,7 +485,8 @@ function AddOrEditProductContent() {
         router.refresh();
       }, 300);
     } catch (err: any) {
-      setErrorMsg(err?.message || "Something went wrong while saving.");
+      setErrorDetails([]);
+      setErrorMsg(formatFriendlyError(err?.message));
     } finally {
       setSaving(false);
     }
@@ -503,17 +534,49 @@ function AddOrEditProductContent() {
         </Link>
       </div>
 
-      {/* Feedback Alerts */}
-      {errorMsg && (
-        <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-medium">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-      {successMsg && (
-        <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs sm:text-sm font-medium">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{successMsg}</span>
+      {/* Auto-dismissing Popup Toast */}
+      {(errorMsg || successMsg) && (
+        <div className="fixed top-5 right-5 z-50 w-[calc(100vw-2.5rem)] max-w-md pointer-events-auto animate-in fade-in slide-in-from-top-3 duration-200">
+          {errorMsg && (
+            <div className="flex items-start gap-3 px-4 py-3.5 rounded-2xl bg-rose-600 text-white shadow-xl shadow-rose-900/20 border border-rose-500">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-100" />
+              <div className="flex-1 min-w-0 text-xs sm:text-sm">
+                <p className="font-bold">{errorMsg}</p>
+                {errorDetails.length > 0 && (
+                  <ul className="mt-1.5 space-y-0.5 list-disc list-inside text-rose-100 text-xs">
+                    {errorDetails.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setErrorDetails([]);
+                }}
+                className="p-1 rounded-lg hover:bg-rose-500/60 text-rose-100 transition cursor-pointer shrink-0"
+                aria-label="Close notification"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+          {successMsg && (
+            <div className="flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-emerald-600 text-white shadow-xl shadow-emerald-900/20 border border-emerald-500">
+              <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-100" />
+              <p className="flex-1 text-xs sm:text-sm font-bold">{successMsg}</p>
+              <button
+                type="button"
+                onClick={() => setSuccessMsg(null)}
+                className="p-1 rounded-lg hover:bg-emerald-500/60 text-emerald-100 transition cursor-pointer shrink-0"
+                aria-label="Close notification"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

@@ -120,15 +120,21 @@ export default function AdminOrdersPage() {
     setIsBillModalOpen(true);
   };
 
-  // Stats calculation
-  const totalRevenue = orders.reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
+  // Stats calculation (net of returns)
+  const getNetAmount = (o: any) =>
+    o.netAmount !== undefined
+      ? Number(o.netAmount)
+      : Math.max(0, Number(o.totalAmount || 0) - Number(o.returnedAmount || 0));
+
+  const totalRefunded = orders.reduce((sum, o) => sum + Number(o.returnedAmount || 0), 0);
+  const totalRevenue = orders.reduce((sum, o) => sum + getNetAmount(o), 0);
   const totalBills = orders.length;
   const cashSales = orders
     .filter((o) => o.paymentMethod === "CASH")
-    .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
+    .reduce((sum, o) => sum + getNetAmount(o), 0);
   const upiSales = orders
     .filter((o) => o.paymentMethod === "UPI")
-    .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
+    .reduce((sum, o) => sum + getNetAmount(o), 0);
 
   return (
     <div className="w-full space-y-4 sm:space-y-5">
@@ -168,7 +174,11 @@ export default function AdminOrdersPage() {
               ₹{totalRevenue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
             </span>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1">Across all completed bills</p>
+          <p className="text-[11px] text-slate-400 mt-1">
+            {totalRefunded > 0
+              ? `Net after ₹${totalRefunded.toFixed(2)} in returns`
+              : "Across all completed bills"}
+          </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
@@ -267,7 +277,12 @@ export default function AdminOrdersPage() {
                 {orders.map((order) => (
                   <tr key={order.id} className="hover:bg-slate-50/80 transition">
                     <td className="px-5 py-3.5 font-mono font-bold text-indigo-600">
-                      {order.orderNumber}
+                      <span className="block">{order.orderNumber}</span>
+                      {Number(order.returnedAmount || 0) > 0 && (
+                        <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold font-sans">
+                          Returned (-₹{Number(order.returnedAmount).toFixed(2)})
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-3.5 text-slate-600">
                       {new Date(order.createdAt).toLocaleDateString("en-IN", {
@@ -315,7 +330,12 @@ export default function AdminOrdersPage() {
                       </span>
                     </td>
                     <td className="px-5 py-3.5 text-right font-extrabold text-slate-900 text-sm">
-                      ₹{Number(order.totalAmount).toFixed(2)}
+                      ₹{getNetAmount(order).toFixed(2)}
+                      {Number(order.returnedAmount || 0) > 0 && (
+                        <span className="block text-[10px] font-normal text-slate-400 line-through">
+                          ₹{Number(order.totalAmount).toFixed(2)}
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-3.5 text-center">
                       <button

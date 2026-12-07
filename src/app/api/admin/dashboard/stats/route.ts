@@ -52,9 +52,10 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const period = searchParams.get("period") || "today";
     const { start, end } = getRange(period);
+    const shopId = session.admin.shopId || "__no_shop__";
 
     // Date filters for orders and returns
-    const orderDateFilter: any = {};
+    const orderDateFilter: any = { shopId };
     if (start && end) {
       orderDateFilter.createdAt = { gte: start, lte: end };
     }
@@ -70,6 +71,7 @@ export async function GET(req: NextRequest) {
           orderBy: { createdAt: "desc" },
         }),
         (prisma as any).order.findMany({
+          where: { shopId },
           select: {
             id: true,
             orderNumber: true,
@@ -89,7 +91,7 @@ export async function GET(req: NextRequest) {
     let windowReturns: any[] = [];
     let todayReturns: any[] = [];
     try {
-      const returnWhere: any = {};
+      const returnWhere: any = { shopId };
       if (start && end) {
         returnWhere.createdAt = { gte: start, lte: end };
       }
@@ -101,15 +103,17 @@ export async function GET(req: NextRequest) {
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
       todayReturns = await (prisma as any).return.findMany({
-        where: { createdAt: { gte: todayStart } },
+        where: { shopId, createdAt: { gte: todayStart } },
       });
     } catch {
       // If Return table not queried, fallback to raw or empty
       try {
-        const raw: any[] = await prisma.$queryRawUnsafe(`
-          SELECT * FROM "Return"
-          ${start && end ? `WHERE "createdAt" >= '${start.toISOString()}' AND "createdAt" <= '${end.toISOString()}'` : ""}
-        `);
+        const raw: any[] = await prisma.$queryRawUnsafe(
+          `SELECT * FROM "Return" WHERE "shopId" = $1 ${
+            start && end ? `AND "createdAt" >= $2 AND "createdAt" <= $3` : ""
+          }`,
+          ...(start && end ? [shopId, start, end] : [shopId])
+        );
         windowReturns = raw || [];
       } catch {
         windowReturns = [];
@@ -120,6 +124,7 @@ export async function GET(req: NextRequest) {
     let products: any[] = [];
     try {
       products = await (prisma as any).product.findMany({
+        where: { shopId },
         include: {
           variants: true,
         },

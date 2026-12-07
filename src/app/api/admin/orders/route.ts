@@ -10,6 +10,13 @@ export async function GET(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
+    if (!session.admin.shopId) {
+      return NextResponse.json(
+        { error: "No shop assigned to your account." },
+        { status: 400 }
+      );
+    }
+    const shopId = session.admin.shopId;
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search")?.trim() || "";
@@ -18,7 +25,7 @@ export async function GET(req: NextRequest) {
     const limit = Math.max(1, parseInt(searchParams.get("limit") || "20", 10));
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: any = { shopId };
     if (paymentMethod) {
       where.paymentMethod = paymentMethod;
     }
@@ -40,6 +47,7 @@ export async function GET(req: NextRequest) {
           orderBy: { createdAt: "desc" },
           include: {
             items: true,
+            returns: true,
             admin: {
               select: { name: true, email: true },
             },
@@ -47,10 +55,24 @@ export async function GET(req: NextRequest) {
         }),
       ]);
 
+      const enrichedOrders = orders.map((order: any) => {
+        const returnsList = order.returns || [];
+        const returnedAmount = returnsList.reduce(
+          (sum: number, r: any) => sum + Number(r.refundAmount || 0),
+          0
+        );
+        const netAmount = Math.max(0, Number(order.totalAmount || 0) - returnedAmount);
+        return {
+          ...order,
+          returnedAmount,
+          netAmount,
+        };
+      });
+
       const totalPages = Math.ceil(totalCount / limit) || 1;
 
       return NextResponse.json({
-        orders,
+        orders: enrichedOrders,
         pagination: {
           page,
           limit,
@@ -90,6 +112,13 @@ export async function POST(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
+    if (!session.admin.shopId) {
+      return NextResponse.json(
+        { error: "No shop assigned to your account." },
+        { status: 400 }
+      );
+    }
+    const shopId = session.admin.shopId;
 
     const body = await req.json();
     const {
@@ -115,10 +144,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Generate Order Number: INV-YYYYMMDD-XXXX
+    // Generate sequential Order Number: INV-YYYYMMDD-0001
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000).toString();
-    const orderNumber = `INV-${dateStr}-${randomSuffix}`;
+    const prefix = `INV-${dateStr}-`;
+    let nextSeq = 1;
+    try {
+      const latestOrder = await (prisma as any).order.findFirst({
+        where: { orderNumber: { startsWith: prefix } },
+        orderBy: { orderNumber: "desc" },
+        select: { orderNumber: true },
+      });
+      if (latestOrder?.orderNumber) {
+        const lastPart = latestOrder.orderNumber.slice(prefix.length);
+        const parsed = parseInt(lastPart, 10);
+        if (!isNaN(parsed) && parsed >= 1) {
+          nextSeq = parsed + 1;
+        }
+      }
+    } catch {
+      // Fallback to 1 if query fails
+    }
+    const orderNumber = `${prefix}${String(nextSeq).padStart(4, "0")}`;
 
     // Execute order creation and stock decrements
     let createdOrder: any = null;
@@ -140,6 +186,7 @@ export async function POST(req: NextRequest) {
           amountPaid: Number(amountPaid) || Number(totalAmount) || 0,
           changeReturned: Number(changeReturned) || 0,
           notes: notes ? notes.trim() : null,
+          shopId,
           adminId: session.admin.id,
           items: {
             create: items.map((item: any) => ({
@@ -219,8 +266,8 @@ export async function POST(req: NextRequest) {
     // Increment coupon usedCount if coupon was applied
     if (couponCode) {
       try {
-        await prisma.coupon.update({
-          where: { code: couponCode },
+        await prisma.coupon.updateMany({
+          where: { shopId, code: String(couponCode).trim().toUpperCase() },
           data: { usedCount: { increment: 1 } },
         });
       } catch (couponErr) {

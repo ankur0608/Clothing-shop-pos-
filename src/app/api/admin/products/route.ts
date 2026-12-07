@@ -8,6 +8,13 @@ export async function GET(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
+    if (!session.admin.shopId) {
+      return NextResponse.json(
+        { error: "No shop assigned to your account." },
+        { status: 400 }
+      );
+    }
+    const shopId = session.admin.shopId;
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search") || "";
@@ -15,7 +22,7 @@ export async function GET(req: NextRequest) {
     const size = searchParams.get("size") || "";
     const color = searchParams.get("color") || "";
 
-    const where: any = {};
+    const where: any = { shopId };
     if (search) {
       where.OR = [
         { name: { contains: search, mode: "insensitive" } },
@@ -111,6 +118,13 @@ export async function POST(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
+    if (!session.admin.shopId) {
+      return NextResponse.json(
+        { error: "No shop assigned to your account." },
+        { status: 400 }
+      );
+    }
+    const shopId = session.admin.shopId;
 
     const body = await req.json();
     const {
@@ -136,9 +150,9 @@ export async function POST(req: NextRequest) {
 
     const cleanSku = sku.trim().toUpperCase();
 
-    // Check duplicate SKU
-    const existing = await prisma.product.findUnique({
-      where: { sku: cleanSku },
+    // Check duplicate SKU within this shop
+    const existing = await prisma.product.findFirst({
+      where: { shopId, sku: cleanSku },
     });
     if (existing) {
       return NextResponse.json(
@@ -198,6 +212,7 @@ export async function POST(req: NextRequest) {
 
     const product = await prisma.product.create({
       data: {
+        shopId,
         name: name.trim(),
         sku: cleanSku,
         barcode: barcode?.trim() || null,
@@ -230,8 +245,14 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: any) {
     console.error("Create Product Error:", error);
+    if (error?.code === "P2002") {
+      return NextResponse.json(
+        { error: "A product or variant with this SKU already exists." },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
-      { error: error?.message || "Failed to create product" },
+      { error: "Unable to save product. Please check your details and try again." },
       { status: 500 }
     );
   }

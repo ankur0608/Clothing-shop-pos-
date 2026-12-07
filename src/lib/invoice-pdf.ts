@@ -16,10 +16,9 @@ function formatInr(amount: number): string {
 }
 
 /**
- * Generates and downloads a modern, branded A4 PDF invoice for the given order.
- * Returns the downloaded filename.
+ * Builds the branded A4 jsPDF document for the given order.
  */
-export function downloadInvoicePdf({
+export function buildInvoicePdfDoc({
   order,
   storeName,
   storeAddress,
@@ -27,7 +26,7 @@ export function downloadInvoicePdf({
   gstin,
   formattedDate,
   formattedTime,
-}: InvoicePdfOptions): string {
+}: InvoicePdfOptions): jsPDF {
   const doc = new jsPDF({
     orientation: "portrait",
     unit: "mm",
@@ -55,13 +54,24 @@ export function downloadInvoicePdf({
   doc.setFillColor(...indigoPrimary);
   doc.rect(0, 0, pageWidth, 3.5, "F");
 
+  // Store Info (Left)
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  const addressLines: string[] = storeAddress
+    ? doc.splitTextToSize(storeAddress, contentWidth * 0.58).slice(0, 2)
+    : [];
+  const contactParts = [
+    storePhone ? `Ph: ${storePhone}` : "",
+    gstin ? `GSTIN: ${gstin}` : "",
+  ].filter(Boolean);
+  const contactLine = contactParts.join("   |   ");
+
   // Branded Header Banner
   const bannerTop = 3.5;
-  const bannerHeight = 36;
+  const bannerHeight = addressLines.length > 1 ? 40 : 36;
   doc.setFillColor(...indigoDark);
   doc.rect(0, bannerTop, pageWidth, bannerHeight, "F");
 
-  // Store Info (Left)
   doc.setFont("helvetica", "bold");
   doc.setFontSize(19);
   doc.setTextColor(255, 255, 255);
@@ -70,8 +80,13 @@ export function downloadInvoicePdf({
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(224, 231, 255);
-  doc.text(storeAddress, margin, bannerTop + 21);
-  doc.text(`Ph: ${storePhone}   |   GSTIN: ${gstin}`, margin, bannerTop + 27);
+  if (addressLines.length > 0) {
+    doc.text(addressLines, margin, bannerTop + 21);
+  }
+  if (contactLine) {
+    const contactY = bannerTop + 21 + (addressLines.length > 0 ? addressLines.length * 4.5 + 1.5 : 0);
+    doc.text(contactLine, margin, contactY);
+  }
 
   // Invoice Badge & Number (Right)
   doc.setFont("helvetica", "bold");
@@ -338,7 +353,24 @@ export function downloadInvoicePdf({
     { align: "center" }
   );
 
-  const fileName = `${order.orderNumber || "invoice"}.pdf`;
+  return doc;
+}
+
+/**
+ * Generates and downloads a modern, branded A4 PDF invoice for the given order.
+ * Returns the downloaded filename.
+ */
+export function downloadInvoicePdf(options: InvoicePdfOptions): string {
+  const doc = buildInvoicePdfDoc(options);
+  const fileName = `${options.order.orderNumber || "invoice"}.pdf`;
   doc.save(fileName);
   return fileName;
+}
+
+/**
+ * Returns the invoice PDF as an ArrayBuffer for server-side HTTP responses.
+ */
+export function getInvoicePdfBuffer(options: InvoicePdfOptions): ArrayBuffer {
+  const doc = buildInvoicePdfDoc(options);
+  return doc.output("arraybuffer");
 }

@@ -20,8 +20,9 @@ export async function GET(
       );
     }
 
-    const product = await prisma.product.findUnique({
-      where: { id },
+    const shopId = session.admin.shopId || "__no_shop__";
+    const product = await prisma.product.findFirst({
+      where: { id, shopId },
       include: {
         variants: {
           orderBy: [{ color: "asc" }, { size: "asc" }],
@@ -54,6 +55,19 @@ export async function PATCH(
     }
 
     const { id } = await params;
+    const shopId = session.admin.shopId;
+    if (!shopId) {
+      return NextResponse.json({ error: "No shop assigned to your account." }, { status: 400 });
+    }
+
+    const existingProduct = await prisma.product.findFirst({
+      where: { id, shopId },
+      select: { id: true },
+    });
+    if (!existingProduct) {
+      return NextResponse.json({ error: "Product not found" }, { status: 404 });
+    }
+
     const body = await req.json();
 
     if (!prisma?.product) {
@@ -161,8 +175,14 @@ export async function PATCH(
     });
   } catch (error: any) {
     console.error("Update Product Error:", error);
+    if (error?.code === "P2002") {
+      return NextResponse.json(
+        { error: "A product or variant with this SKU already exists." },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
-      { error: error?.message || "Failed to update product" },
+      { error: "Unable to update product. Please check your details and try again." },
       { status: 500 }
     );
   }
@@ -179,11 +199,22 @@ export async function DELETE(
     }
 
     const { id } = await params;
+    const shopId = session.admin.shopId;
+    if (!shopId) {
+      return NextResponse.json({ error: "No shop assigned to your account." }, { status: 400 });
+    }
     if (!prisma?.product) {
       return NextResponse.json(
         { error: "Product database model is not initialized." },
         { status: 500 }
       );
+    }
+    const existingProduct = await prisma.product.findFirst({
+      where: { id, shopId },
+      select: { id: true },
+    });
+    if (!existingProduct) {
+      return NextResponse.json({ error: "Product not found" }, { status: 404 });
     }
     await prisma.product.delete({
       where: { id },

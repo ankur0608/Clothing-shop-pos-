@@ -19,6 +19,10 @@ model Shop {
     gstin     String?
     currency  String   @default("INR")
     admins    Admin[]
+    products  Product[]
+    coupons   Coupon[]
+    orders    Order[]
+    returns   Return[]
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 }
@@ -69,8 +73,10 @@ model AdminLoginLog {
 
 model Product {
     id          String           @id @default(cuid())
+    shopId      String?
+    shop        Shop?            @relation(fields: [shopId], references: [id], onDelete: Cascade)
     name        String
-    sku         String           @unique
+    sku         String
     barcode     String?
     category    String           @default("General") // e.g. Men, Women, Kids, Accessories
     price       Decimal          @default(0.0) // Base / starting price
@@ -84,13 +90,16 @@ model Product {
     returns     Return[]
     createdAt   DateTime         @default(now())
     updatedAt   DateTime         @updatedAt
+
+    @@unique([shopId, sku])
+    @@index([shopId])
 }
 
 model ProductVariant {
     id          String      @id @default(cuid())
     productId   String
     product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
-    sku         String      @unique
+    sku         String
     barcode     String?
     size        String      // e.g. "M", "L", "XL", "32"
     color       String      // e.g. "Black", "Blue", "White"
@@ -103,12 +112,15 @@ model ProductVariant {
     createdAt   DateTime    @default(now())
     updatedAt   DateTime    @updatedAt
 
+    @@unique([productId, sku])
     @@index([productId])
 }
 
 model Coupon {
     id             String    @id @default(cuid())
-    code           String    @unique
+    shopId         String?
+    shop           Shop?     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+    code           String
     description    String?
     discountType   String    @default("PERCENTAGE") // PERCENTAGE or FIXED
     discountValue  Decimal   @default(10.0)
@@ -120,6 +132,9 @@ model Coupon {
     isActive       Boolean   @default(true) // Active status key
     createdAt      DateTime  @default(now())
     updatedAt      DateTime  @updatedAt
+
+    @@unique([shopId, code])
+    @@index([shopId])
 }
 
 model Order {
@@ -138,6 +153,8 @@ model Order {
     amountPaid     Decimal     @default(0.0)
     changeReturned Decimal     @default(0.0)
     notes          String?
+    shopId         String?
+    shop           Shop?       @relation(fields: [shopId], references: [id], onDelete: Cascade)
     adminId        String?
     admin          Admin?      @relation(fields: [adminId], references: [id], onDelete: SetNull)
     items          OrderItem[]
@@ -145,6 +162,7 @@ model Order {
     createdAt      DateTime    @default(now())
     updatedAt      DateTime    @updatedAt
 
+    @@index([shopId])
     @@index([adminId])
 }
 
@@ -194,6 +212,8 @@ model Return {
     refundMethod  String          @default("CASH") // CASH, UPI, CARD, STORE_CREDIT
     condition     String          @default("SELLABLE") // SELLABLE, DAMAGED
     reason        String?
+    shopId        String?
+    shop          Shop?           @relation(fields: [shopId], references: [id], onDelete: Cascade)
     adminId       String?
     admin         Admin?          @relation(fields: [adminId], references: [id], onDelete: SetNull)
     createdAt     DateTime        @default(now())
@@ -203,5 +223,6 @@ model Return {
     @@index([orderItemId])
     @@index([productId])
     @@index([variantId])
+    @@index([shopId])
     @@index([adminId])
 }

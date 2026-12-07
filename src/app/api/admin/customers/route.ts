@@ -18,7 +18,8 @@ export async function GET(req: NextRequest) {
     const dateRange = searchParams.get("dateRange") || "all"; // all, today, week, month
 
     // Build where clause
-    const where: any = {};
+    const shopId = session.admin.shopId || "__no_shop__";
+    const where: any = { shopId };
 
     if (paymentMethod) {
       where.paymentMethod = paymentMethod;
@@ -68,40 +69,52 @@ export async function GET(req: NextRequest) {
     }
 
     // Format orders
-    const formattedOrders = allDbOrders.map((order: any) => ({
-      id: order.id,
-      orderNumber: order.orderNumber,
-      createdAt: order.createdAt,
-      customerName: order.customerName || "Walk-in Customer",
-      customerPhone: order.customerPhone || null,
-      subtotal: Number(order.subtotal || 0),
-      discountAmount: Number(order.discountAmount || 0),
-      couponCode: order.couponCode,
-      taxRate: Number(order.taxRate || 0),
-      taxAmount: Number(order.taxAmount || 0),
-      totalAmount: Number(order.totalAmount || 0),
-      paymentMethod: order.paymentMethod,
-      paymentStatus: order.paymentStatus || "PAID",
-      amountPaid: Number(order.amountPaid || order.totalAmount || 0),
-      changeReturned: Number(order.changeReturned || 0),
-      notes: order.notes,
-      adminName: order.admin?.name || "Cashier",
-      adminEmail: order.admin?.email,
-      itemsCount: (order.items || []).reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0),
-      items: (order.items || []).map((it: any) => ({
-        id: it.id,
-        productId: it.productId,
-        productName: it.productName,
-        sku: it.sku,
-        barcode: it.barcode,
-        size: it.size,
-        color: it.color,
-        price: Number(it.price || 0),
-        quantity: Number(it.quantity || 1),
-        total: Number(it.total || 0),
-      })),
-      returns: order.returns || [],
-    }));
+    const formattedOrders = allDbOrders.map((order: any) => {
+      const totalAmount = Number(order.totalAmount || 0);
+      const returnsList = order.returns || [];
+      const returnedAmount = returnsList.reduce(
+        (sum: number, r: any) => sum + Number(r.refundAmount || 0),
+        0
+      );
+      const netAmount = Math.max(0, totalAmount - returnedAmount);
+
+      return {
+        id: order.id,
+        orderNumber: order.orderNumber,
+        createdAt: order.createdAt,
+        customerName: order.customerName || "Walk-in Customer",
+        customerPhone: order.customerPhone || null,
+        subtotal: Number(order.subtotal || 0),
+        discountAmount: Number(order.discountAmount || 0),
+        couponCode: order.couponCode,
+        taxRate: Number(order.taxRate || 0),
+        taxAmount: Number(order.taxAmount || 0),
+        totalAmount,
+        returnedAmount,
+        netAmount,
+        paymentMethod: order.paymentMethod,
+        paymentStatus: order.paymentStatus || "PAID",
+        amountPaid: Number(order.amountPaid || order.totalAmount || 0),
+        changeReturned: Number(order.changeReturned || 0),
+        notes: order.notes,
+        adminName: order.admin?.name || "Cashier",
+        adminEmail: order.admin?.email,
+        itemsCount: (order.items || []).reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0),
+        items: (order.items || []).map((it: any) => ({
+          id: it.id,
+          productId: it.productId,
+          productName: it.productName,
+          sku: it.sku,
+          barcode: it.barcode,
+          size: it.size,
+          color: it.color,
+          price: Number(it.price || 0),
+          quantity: Number(it.quantity || 1),
+          total: Number(it.total || 0),
+        })),
+        returns: returnsList,
+      };
+    });
 
     // Group orders by Customer
     const customerMap = new Map<string, any>();
@@ -134,6 +147,8 @@ export async function GET(req: NextRequest) {
           isWalkIn,
           totalOrders: 0,
           totalSpent: 0,
+          totalRefunded: 0,
+          totalReturnsCount: 0,
           firstOrderDate: order.createdAt,
           lastOrderDate: order.createdAt,
           paymentBreakdown: { CASH: 0, UPI: 0, CARD: 0, OTHER: 0 },
@@ -151,7 +166,9 @@ export async function GET(req: NextRequest) {
       }
 
       cust.totalOrders += 1;
-      cust.totalSpent += order.totalAmount;
+      cust.totalSpent += order.netAmount;
+      cust.totalRefunded += order.returnedAmount;
+      cust.totalReturnsCount += (order.returns || []).length;
       if (new Date(order.createdAt) > new Date(cust.lastOrderDate)) {
         cust.lastOrderDate = order.createdAt;
       }
@@ -219,7 +236,8 @@ export async function GET(req: NextRequest) {
     }
 
     // Calculate overall stats
-    const totalRevenue = formattedOrders.reduce((sum, o) => sum + o.totalAmount, 0);
+    const totalRevenue = formattedOrders.reduce((sum, o) => sum + o.netAmount, 0);
+    const totalRefunded = formattedOrders.reduce((sum, o) => sum + o.returnedAmount, 0);
     const totalOrders = formattedOrders.length;
     const namedCustomers = customerList.filter((c) => !c.isWalkIn);
     const repeatCustomers = customerList.filter((c) => c.totalOrders > 1);
@@ -229,6 +247,7 @@ export async function GET(req: NextRequest) {
       totalNamedCustomers: namedCustomers.length,
       totalOrders,
       totalRevenue,
+      totalRefunded,
       repeatCustomers: repeatCustomers.length,
       avgOrderValue: totalOrders > 0 ? totalRevenue / totalOrders : 0,
     };

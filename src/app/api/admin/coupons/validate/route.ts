@@ -16,8 +16,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Coupon code is required" }, { status: 400 });
     }
 
-    const coupon = await prisma.coupon.findUnique({
-      where: { code: code.toUpperCase().trim() },
+    const shopId = session.admin.shopId || "__no_shop__";
+    const coupon = await prisma.coupon.findFirst({
+      where: { shopId, code: code.toUpperCase().trim() },
     });
 
     if (!coupon) {

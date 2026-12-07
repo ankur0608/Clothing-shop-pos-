@@ -10,7 +10,6 @@ import {
   Phone,
   Download,
 } from "lucide-react";
-import BarcodeRenderer from "./BarcodeRenderer";
 import { downloadInvoicePdf } from "@/lib/invoice-pdf";
 
 export interface BillOrderItem {
@@ -55,6 +54,16 @@ interface PaymentBillModalProps {
   onStartNewSale?: () => void;
 }
 
+interface ShopProfile {
+  name?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  mobile?: string | null;
+  gstin?: string | null;
+}
+
 /**
  * Normalizes a phone number into digits suitable for wa.me links.
  * Prepends country code 91 for standard 10-digit Indian mobile numbers.
@@ -84,13 +93,28 @@ function buildWhatsAppInvoiceText(params: {
   gstin: string;
   formattedDate: string;
   formattedTime: string;
+  pdfUrl?: string;
 }): string {
-  const { order, storeName, storeAddress, storePhone, gstin, formattedDate, formattedTime } = params;
+  const {
+    order,
+    storeName,
+    storeAddress,
+    storePhone,
+    gstin,
+    formattedDate,
+    formattedTime,
+    pdfUrl,
+  } = params;
+
+  const contactParts = [
+    storePhone ? `Ph: ${storePhone}` : "",
+    gstin ? `GSTIN: ${gstin}` : "",
+  ].filter(Boolean);
 
   const lines: string[] = [
     `*${storeName}*`,
-    storeAddress,
-    `Ph: ${storePhone} | GSTIN: ${gstin}`,
+    ...(storeAddress ? [storeAddress] : []),
+    ...(contactParts.length > 0 ? [contactParts.join(" | ")] : []),
     "--------------------------------",
     `*Invoice No:* ${order.orderNumber}`,
     `*Date:* ${formattedDate}, ${formattedTime}`,
@@ -131,6 +155,10 @@ function buildWhatsAppInvoiceText(params: {
   }
 
   lines.push("--------------------------------");
+  if (pdfUrl) {
+    lines.push(`*Download Invoice PDF:* ${pdfUrl}`);
+    lines.push("--------------------------------");
+  }
   lines.push("Thank you for shopping with us!");
   lines.push("Returns/Exchanges accepted within 7 days with bill & tag.");
 
@@ -141,16 +169,35 @@ export default function PaymentBillModal({
   isOpen,
   onClose,
   order,
-  storeName = "CLOTHING SHOP POS",
-  storeAddress = "Shop 14, High Street Fashion Hub, MG Road",
-  storePhone = "+91 98765 43210",
-  gstin = "07AAAAA0000A1Z5",
+  storeName,
+  storeAddress,
+  storePhone,
+  gstin,
   onStartNewSale,
 }: PaymentBillModalProps) {
   const [whatsappPhone, setWhatsappPhone] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [pdfNotice, setPdfNotice] = useState("");
+  const [shopProfile, setShopProfile] = useState<ShopProfile | null>(null);
   const whatsappInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    fetch("/api/admin/shop", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.shop) {
+          setShopProfile(data.shop);
+        }
+      })
+      .catch(() => {
+        // Keep existing state if shop profile fetch fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen && order) {
@@ -161,6 +208,17 @@ export default function PaymentBillModal({
   }, [isOpen, order]);
 
   if (!isOpen || !order) return null;
+
+  const formattedProfileAddress = shopProfile
+    ? [shopProfile.address, shopProfile.city, shopProfile.state, shopProfile.pincode]
+        .filter((part): part is string => Boolean(part && part.trim()))
+        .join(", ")
+    : "";
+
+  const resolvedStoreName = storeName || shopProfile?.name || "CLOTHING SHOP POS";
+  const resolvedStoreAddress = storeAddress ?? formattedProfileAddress;
+  const resolvedStorePhone = storePhone ?? shopProfile?.mobile ?? "";
+  const resolvedGstin = gstin ?? shopProfile?.gstin ?? "";
 
   const handlePrint = () => {
     window.print();
@@ -191,10 +249,10 @@ export default function PaymentBillModal({
   const handleDownloadPdf = () => {
     const fileName = downloadInvoicePdf({
       order,
-      storeName,
-      storeAddress,
-      storePhone,
-      gstin,
+      storeName: resolvedStoreName,
+      storeAddress: resolvedStoreAddress,
+      storePhone: resolvedStorePhone,
+      gstin: resolvedGstin,
       formattedDate,
       formattedTime,
     });
@@ -211,21 +269,21 @@ export default function PaymentBillModal({
     }
 
     setPhoneError("");
-    const fileName = handleDownloadPdf();
-    setPdfNotice(`Downloaded ${fileName} — attach it in the opened WhatsApp chat!`);
+    const pdfUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/api/invoice/${encodeURIComponent(order.orderNumber)}/pdf`
+        : "";
 
-    const invoiceText = buildWhatsAppInvoiceText({
-      order,
-      storeName,
-      storeAddress,
-      storePhone,
-      gstin,
-      formattedDate,
-      formattedTime,
-    });
+    setPdfNotice("Opened WhatsApp with invoice details & PDF link!");
+
+    const invoiceText = pdfUrl
+      ? `Download Invoice PDF: ${pdfUrl}`
+      : `Invoice No: ${order.orderNumber}`;
 
     const whatsappUrl = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(invoiceText)}`;
     window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+    onClose();
+    onStartNewSale?.();
   };
 
   return (
@@ -262,9 +320,20 @@ export default function PaymentBillModal({
       {/* Hidden printable receipt for thermal / laser printers */}
       <div id="pos-printable-bill" className="hidden print:block text-black bg-white">
         <div className="text-center border-b border-black pb-2 mb-2">
-          <h2 className="text-base font-black tracking-wider uppercase">{storeName}</h2>
-          <p className="text-[11px] leading-tight">{storeAddress}</p>
-          <p className="text-[10px]">Ph: {storePhone} | GST: {gstin}</p>
+          <h2 className="text-base font-black tracking-wider uppercase">{resolvedStoreName}</h2>
+          {resolvedStoreAddress && (
+            <p className="text-[11px] leading-tight">{resolvedStoreAddress}</p>
+          )}
+          {(resolvedStorePhone || resolvedGstin) && (
+            <p className="text-[10px]">
+              {[
+                resolvedStorePhone ? `Ph: ${resolvedStorePhone}` : "",
+                resolvedGstin ? `GST: ${resolvedGstin}` : "",
+              ]
+                .filter(Boolean)
+                .join(" | ")}
+            </p>
+          )}
         </div>
 
         <div className="text-[10px] border-b border-black pb-1 mb-2">
@@ -341,16 +410,6 @@ export default function PaymentBillModal({
           ) : null}
         </div>
 
-        {/* Invoice Barcode */}
-        <div className="text-center my-2 flex flex-col items-center">
-          <BarcodeRenderer
-            value={order.orderNumber}
-            height={32}
-            moduleWidth={1.2}
-            showText={true}
-          />
-        </div>
-
         <div className="text-center text-[9px] border-t border-black pt-1">
           <p className="font-bold">THANK YOU FOR SHOPPING WITH US!</p>
           <p>Goods once sold can be exchanged within 7 days with bill & tag.</p>
@@ -390,12 +449,21 @@ export default function PaymentBillModal({
               {/* Receipt Header */}
               <div className="text-center border-b border-dashed border-slate-200 pb-3">
                 <span className="text-[11px] font-black uppercase tracking-widest text-indigo-600 block">
-                  {storeName}
+                  {resolvedStoreName}
                 </span>
-                <p className="text-xs text-slate-500 mt-0.5">{storeAddress}</p>
-                <p className="text-[11px] text-slate-400">
-                  Tel: {storePhone} • GSTIN: {gstin}
-                </p>
+                {resolvedStoreAddress && (
+                  <p className="text-xs text-slate-500 mt-0.5">{resolvedStoreAddress}</p>
+                )}
+                {(resolvedStorePhone || resolvedGstin) && (
+                  <p className="text-[11px] text-slate-400">
+                    {[
+                      resolvedStorePhone ? `Tel: ${resolvedStorePhone}` : "",
+                      resolvedGstin ? `GSTIN: ${resolvedGstin}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" • ")}
+                  </p>
+                )}
               </div>
 
               {/* Invoice Meta */}
@@ -567,7 +635,7 @@ export default function PaymentBillModal({
                   className="flex items-center justify-center gap-1.5 py-2 px-3.5 bg-[#25D366] hover:bg-[#1ebe5d] text-white font-bold text-xs rounded-xl shadow-sm transition active:scale-95 cursor-pointer whitespace-nowrap"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  <span>Send PDF + WhatsApp</span>
+                  <span>Send Link + WhatsApp</span>
                 </button>
               </div>
 

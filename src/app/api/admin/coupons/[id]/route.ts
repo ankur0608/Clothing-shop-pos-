@@ -13,6 +13,17 @@ export async function PATCH(
     }
 
     const { id } = await params;
+    const shopId = session.admin.shopId;
+    if (!shopId) {
+      return NextResponse.json({ error: "No shop assigned to your account." }, { status: 400 });
+    }
+    const existingCoupon = await prisma.coupon.findFirst({
+      where: { id, shopId },
+      select: { id: true },
+    });
+    if (!existingCoupon) {
+      return NextResponse.json({ error: "Coupon not found" }, { status: 404 });
+    }
     const body = await req.json();
 
     const data: any = {};
@@ -20,6 +31,7 @@ export async function PATCH(
       const cleanCode = body.code.trim().toUpperCase();
       const existing = await prisma.coupon.findFirst({
         where: {
+          shopId,
           code: cleanCode,
           NOT: { id },
         },
@@ -80,6 +92,17 @@ export async function DELETE(
     }
 
     const { id } = await params;
+    const shopId = session.admin.shopId;
+    if (!shopId) {
+      return NextResponse.json({ error: "No shop assigned to your account." }, { status: 400 });
+    }
+    const existingCoupon = await prisma.coupon.findFirst({
+      where: { id, shopId },
+      select: { id: true },
+    });
+    if (!existingCoupon) {
+      return NextResponse.json({ error: "Coupon not found" }, { status: 404 });
+    }
     await prisma.coupon.delete({
       where: { id },
     });

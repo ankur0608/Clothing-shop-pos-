@@ -41,6 +41,13 @@ export async function GET(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
+    if (!session.admin.shopId) {
+      return NextResponse.json(
+        { error: "No shop assigned to your account." },
+        { status: 400 }
+      );
+    }
+    const shopId = session.admin.shopId;
 
     await ensureReturnTable();
 
@@ -54,7 +61,7 @@ export async function GET(req: NextRequest) {
     let returnsList: any[] = [];
     let totalCount = 0;
 
-    const where: any = {};
+    const where: any = { shopId };
     if (condition) {
       where.condition = condition;
     }
@@ -124,6 +131,7 @@ export async function GET(req: NextRequest) {
     let allReturnsForStats: any[] = returnsList;
     try {
       allReturnsForStats = await (prisma as any).return.findMany({
+        where: { shopId },
         select: { refundAmount: true, quantity: true, condition: true },
       });
     } catch {
@@ -176,6 +184,13 @@ export async function POST(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
+    if (!session.admin.shopId) {
+      return NextResponse.json(
+        { error: "No shop assigned to your account." },
+        { status: 400 }
+      );
+    }
+    const shopId = session.admin.shopId;
 
     await ensureReturnTable();
 
@@ -247,6 +262,7 @@ export async function POST(req: NextRequest) {
           refundMethod,
           condition,
           reason: reason ? reason.trim() : null,
+          shopId,
           adminId: session.admin.id,
         },
       });
