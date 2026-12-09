@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApprovedShopSession } from "@/lib/auth";
+import { requireApprovedShopSession, resolveShopScope } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -41,27 +41,26 @@ export async function GET(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
-    if (!session.admin.shopId) {
-      return NextResponse.json(
-        { error: "No shop assigned to your account." },
-        { status: 400 }
-      );
-    }
-    const shopId = session.admin.shopId;
-
     await ensureReturnTable();
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search")?.trim() || "";
     const condition = searchParams.get("condition") || "";
+    const requestedShopId = searchParams.get("shopId");
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const limit = Math.max(1, parseInt(searchParams.get("limit") || "20", 10));
     const skip = (page - 1) * limit;
 
+    const { isSuperAdmin, shopFilter, errorResponse: scopeError } =
+      resolveShopScope(session, requestedShopId, { requireShopForTenant: true });
+    if (scopeError) {
+      return scopeError;
+    }
+
     let returnsList: any[] = [];
     let totalCount = 0;
 
-    const where: any = { shopId };
+    const where: any = { ...shopFilter };
     if (condition) {
       where.condition = condition;
     }
@@ -96,6 +95,9 @@ export async function GET(req: NextRequest) {
             admin: {
               select: { name: true, email: true },
             },
+            shop: {
+              select: { id: true, name: true },
+            },
           },
         }),
       ]);
@@ -104,18 +106,23 @@ export async function GET(req: NextRequest) {
     } catch (e: any) {
       console.warn("Prisma findMany returns fallback to raw query:", e?.message);
       // Fallback via raw SQL if prisma client hasn't generated yet
-      const countRes: any[] = await prisma.$queryRawUnsafe(`
-        SELECT COUNT(*)::int as count FROM "Return"
-      `);
+      const whereSql = shopFilter.shopId ? `WHERE r."shopId" = $1` : "";
+      const rawParams = shopFilter.shopId ? [shopFilter.shopId] : [];
+      const countRes: any[] = await prisma.$queryRawUnsafe(
+        `SELECT COUNT(*)::int as count FROM "Return" r ${whereSql}`,
+        ...rawParams
+      );
       totalCount = countRes[0]?.count || 0;
 
-      const rawRows: any[] = await prisma.$queryRawUnsafe(`
-        SELECT r.*, o."orderNumber", o."customerName", o."customerPhone", o."totalAmount" as "orderTotal"
-        FROM "Return" r
-        LEFT JOIN "Order" o ON r."orderId" = o."id"
-        ORDER BY r."createdAt" DESC
-        LIMIT ${limit} OFFSET ${skip}
-      `);
+      const rawRows: any[] = await prisma.$queryRawUnsafe(
+        `SELECT r.*, o."orderNumber", o."customerName", o."customerPhone", o."totalAmount" as "orderTotal"
+         FROM "Return" r
+         LEFT JOIN "Order" o ON r."orderId" = o."id"
+         ${whereSql}
+         ORDER BY r."createdAt" DESC
+         LIMIT ${limit} OFFSET ${skip}`,
+        ...rawParams
+      );
       returnsList = rawRows.map((row) => ({
         ...row,
         order: {
@@ -127,11 +134,11 @@ export async function GET(req: NextRequest) {
       }));
     }
 
-    // Compute summary statistics across all returns
+    // Compute summary statistics across all returns in scope
     let allReturnsForStats: any[] = returnsList;
     try {
       allReturnsForStats = await (prisma as any).return.findMany({
-        where: { shopId },
+        where: { ...shopFilter },
         select: { refundAmount: true, quantity: true, condition: true },
       });
     } catch {
@@ -152,6 +159,7 @@ export async function GET(req: NextRequest) {
     const totalPages = Math.ceil(totalCount / limit) || 1;
 
     return NextResponse.json({
+      isSuperAdmin,
       returns: returnsList,
       pagination: {
         page,
@@ -184,13 +192,6 @@ export async function POST(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
-    if (!session.admin.shopId) {
-      return NextResponse.json(
-        { error: "No shop assigned to your account." },
-        { status: 400 }
-      );
-    }
-    const shopId = session.admin.shopId;
 
     await ensureReturnTable();
 
@@ -230,6 +231,18 @@ export async function POST(req: NextRequest) {
       });
     } catch {
       // ignore
+    }
+
+    const shopId =
+      session.admin.role === "SUPER_ADMIN"
+        ? order?.shopId || session.admin.shopId
+        : session.admin.shopId;
+
+    if (!shopId) {
+      return NextResponse.json(
+        { error: "No shop assigned to your account." },
+        { status: 400 }
+      );
     }
 
     // Generate Return Number: RET-YYYYMMDD-XXXX

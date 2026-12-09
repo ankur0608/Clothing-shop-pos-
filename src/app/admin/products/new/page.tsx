@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { generateRetailBarcode, generateSmartSku } from "@/lib/barcode";
 import { invalidateAdminCache } from "@/lib/admin-cache";
+import { useSuperAdminShop } from "@/components/SuperAdminShopContext";
 
 const PRESET_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "28", "30", "32", "34", "36"];
 
@@ -91,8 +92,20 @@ interface VariantRow {
 function AddOrEditProductContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { isSuperAdmin, shops, selectedShopId } = useSuperAdminShop();
   const editId = searchParams.get("edit");
   const isEditMode = Boolean(editId);
+
+  const [targetShopId, setTargetShopId] = useState("");
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    if (selectedShopId && selectedShopId !== "all") {
+      setTargetShopId(selectedShopId);
+    } else if (shops.length > 0) {
+      setTargetShopId((prev) => prev || shops[0].id);
+    }
+  }, [isSuperAdmin, selectedShopId, shops]);
 
   const [loadingProduct, setLoadingProduct] = useState(Boolean(editId));
 
@@ -450,6 +463,9 @@ function AddOrEditProductContent() {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(isSuperAdmin && !isEditMode && targetShopId
+            ? { shopId: targetShopId }
+            : {}),
           name: name.trim(),
           sku: cleanStyleSku,
           barcode: null,
@@ -621,6 +637,31 @@ function AddOrEditProductContent() {
                 Required first
               </span>
             </div>
+
+            {isSuperAdmin && !isEditMode && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Target Shop *
+                </label>
+                <select
+                  required
+                  value={targetShopId}
+                  onChange={(e) => setTargetShopId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-indigo-50/40 border border-indigo-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:border-indigo-600"
+                >
+                  {shops.length === 0 ? (
+                    <option value="">No shops registered yet</option>
+                  ) : (
+                    shops.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                        {s.city ? ` — ${s.city}` : ""}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>

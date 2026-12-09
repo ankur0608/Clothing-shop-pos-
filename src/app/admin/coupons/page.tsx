@@ -18,9 +18,14 @@ import {
   Infinity,
   Shuffle,
   Pencil,
+  Store,
 } from "lucide-react";
 import RefreshButton from "@/components/RefreshButton";
 import { fetchWithAdminCache, invalidateAdminCache } from "@/lib/admin-cache";
+import {
+  SuperAdminShopSelector,
+  useSuperAdminShop,
+} from "@/components/SuperAdminShopContext";
 
 interface Coupon {
   id: string;
@@ -35,10 +40,13 @@ interface Coupon {
   usedCount: number;
   isActive: boolean;
   createdAt: string;
+  shop?: { id: string; name: string } | null;
 }
 
 export default function AdminCouponsPage() {
+  const { isSuperAdmin, selectedShopId, shops } = useSuperAdminShop();
   const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [targetShopId, setTargetShopId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -124,10 +132,18 @@ export default function AdminCouponsPage() {
     try {
       setLoading(true);
       setError(null);
+      const params = new URLSearchParams();
+      if (isSuperAdmin && selectedShopId) {
+        params.set("shopId", selectedShopId);
+      }
+      const queryStr = params.toString();
+      const cacheScope = isSuperAdmin ? `shop:${selectedShopId}` : "tenant";
       const list = await fetchWithAdminCache<Coupon[]>(
-        "coupons",
+        `coupons:${cacheScope}`,
         async () => {
-          const res = await fetch("/api/admin/coupons");
+          const res = await fetch(
+            `/api/admin/coupons${queryStr ? `?${queryStr}` : ""}`
+          );
           const data = await res.json();
           if (!res.ok) throw new Error(data.error);
           return data.coupons || [];
@@ -144,7 +160,16 @@ export default function AdminCouponsPage() {
 
   useEffect(() => {
     fetchCoupons();
-  }, []);
+  }, [selectedShopId]);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    if (selectedShopId !== "all") {
+      setTargetShopId(selectedShopId);
+    } else if (shops.length > 0) {
+      setTargetShopId((prev) => prev || shops[0].id);
+    }
+  }, [isSuperAdmin, selectedShopId, shops]);
 
   const handleToggleActive = async (coupon: Coupon) => {
     try {
@@ -191,7 +216,15 @@ export default function AdminCouponsPage() {
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          ...formData,
+          ...(isSuperAdmin && !editingCoupon
+            ? {
+                shopId:
+                  selectedShopId !== "all" ? selectedShopId : targetShopId,
+              }
+            : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -230,6 +263,7 @@ export default function AdminCouponsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <SuperAdminShopSelector />
           <RefreshButton onClick={() => fetchCoupons(true)} loading={loading} />
           <button
             onClick={openCreateModal}
@@ -291,6 +325,14 @@ export default function AdminCouponsPage() {
                         <TicketPercent className="w-3.5 h-3.5 text-indigo-600" />
                         <span>{item.code}</span>
                       </div>
+                      {isSuperAdmin && item.shop?.name && (
+                        <div className="mt-1">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                            <Store className="w-2.5 h-2.5 shrink-0" />
+                            <span>{item.shop.name}</span>
+                          </span>
+                        </div>
+                      )}
                       {item.description && (
                         <p className="text-[11px] text-slate-400 mt-1">{item.description}</p>
                       )}
@@ -435,6 +477,27 @@ export default function AdminCouponsPage() {
 
             <form onSubmit={handleSaveCoupon} className="flex flex-col flex-1 overflow-hidden">
               <div className="p-4 sm:p-6 overflow-y-auto touch-scroll flex-1 space-y-4">
+                {isSuperAdmin && !editingCoupon && selectedShopId === "all" && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Target Shop *
+                    </label>
+                    <select
+                      required
+                      value={targetShopId}
+                      onChange={(e) => setTargetShopId(e.target.value)}
+                      className="w-full px-3 py-2 bg-indigo-50/40 border border-indigo-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:border-indigo-600"
+                    >
+                      {shops.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                          {s.city ? ` — ${s.city}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <div className="flex items-center justify-between mb-1">

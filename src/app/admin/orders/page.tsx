@@ -19,13 +19,27 @@ import {
   ChevronLeft,
   ChevronRight,
   Users,
+  Store,
 } from "lucide-react";
 import PaymentBillModal, { BillOrderData } from "@/components/PaymentBillModal";
 import RefreshButton from "@/components/RefreshButton";
 import { fetchWithAdminCache } from "@/lib/admin-cache";
+import {
+  SuperAdminShopSelector,
+  useSuperAdminShop,
+} from "@/components/SuperAdminShopContext";
 
 export default function AdminOrdersPage() {
+  const { isSuperAdmin, selectedShopId } = useSuperAdminShop();
   const [orders, setOrders] = useState<any[]>([]);
+  const [summary, setSummary] = useState<{
+    totalRevenue: number;
+    totalRefunded: number;
+    totalBills: number;
+    cashSales: number;
+    upiSales: number;
+    cardSales: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
@@ -39,6 +53,7 @@ export default function AdminOrdersPage() {
     hasPrevPage: false,
   });
   const [selectedOrder, setSelectedOrder] = useState<BillOrderData | null>(null);
+  const [selectedOrderShop, setSelectedOrderShop] = useState<any | null>(null);
   const [isBillModalOpen, setIsBillModalOpen] = useState(false);
 
   const fetchOrders = async (targetPage = page, force = false) => {
@@ -47,12 +62,16 @@ export default function AdminOrdersPage() {
       const params = new URLSearchParams();
       if (search) params.set("search", search);
       if (paymentFilter) params.set("paymentMethod", paymentFilter);
+      if (isSuperAdmin && selectedShopId) {
+        params.set("shopId", selectedShopId);
+      }
       params.set("page", String(targetPage));
       params.set("limit", "20");
 
       const queryStr = params.toString();
+      const cacheScope = isSuperAdmin ? `shop:${selectedShopId}` : "tenant";
       const data = await fetchWithAdminCache<any>(
-        `orders:${queryStr}`,
+        `orders:${cacheScope}:${queryStr}`,
         async () => {
           const res = await fetch(`/api/admin/orders?${queryStr}`);
           const json = await res.json();
@@ -63,6 +82,9 @@ export default function AdminOrdersPage() {
       );
       if (Array.isArray(data.orders)) {
         setOrders(data.orders);
+        if (data.summary) {
+          setSummary(data.summary);
+        }
         if (data.pagination) {
           setPagination(data.pagination);
         }
@@ -77,7 +99,7 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     setPage(1);
     fetchOrders(1);
-  }, [paymentFilter]);
+  }, [paymentFilter, selectedShopId]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,25 +138,45 @@ export default function AdminOrdersPage() {
         total: Number(it.total),
       })),
     };
+    setSelectedOrderShop(order.shop || null);
     setSelectedOrder(formatted);
     setIsBillModalOpen(true);
   };
 
-  // Stats calculation (net of returns)
+  // Stats calculation (net of returns across all matching records)
   const getNetAmount = (o: any) =>
     o.netAmount !== undefined
       ? Number(o.netAmount)
       : Math.max(0, Number(o.totalAmount || 0) - Number(o.returnedAmount || 0));
 
-  const totalRefunded = orders.reduce((sum, o) => sum + Number(o.returnedAmount || 0), 0);
-  const totalRevenue = orders.reduce((sum, o) => sum + getNetAmount(o), 0);
-  const totalBills = orders.length;
-  const cashSales = orders
-    .filter((o) => o.paymentMethod === "CASH")
-    .reduce((sum, o) => sum + getNetAmount(o), 0);
-  const upiSales = orders
-    .filter((o) => o.paymentMethod === "UPI")
-    .reduce((sum, o) => sum + getNetAmount(o), 0);
+  const totalRefunded =
+    summary?.totalRefunded ??
+    orders.reduce((sum, o) => sum + Number(o.returnedAmount || 0), 0);
+  const totalRevenue =
+    summary?.totalRevenue ??
+    orders.reduce((sum, o) => sum + getNetAmount(o), 0);
+  const totalBills = summary?.totalBills ?? orders.length;
+  const cashSales =
+    summary?.cashSales ??
+    orders
+      .filter((o) => o.paymentMethod === "CASH")
+      .reduce((sum, o) => sum + getNetAmount(o), 0);
+  const upiSales =
+    summary?.upiSales ??
+    orders
+      .filter((o) => o.paymentMethod === "UPI")
+      .reduce((sum, o) => sum + getNetAmount(o), 0);
+
+  const billShopAddress = selectedOrderShop
+    ? [
+        selectedOrderShop.address,
+        selectedOrderShop.city,
+        selectedOrderShop.state,
+        selectedOrderShop.pincode,
+      ]
+        .filter((p): p is string => Boolean(p && p.trim()))
+        .join(", ")
+    : undefined;
 
   return (
     <div className="w-full space-y-4 sm:space-y-5">
@@ -150,7 +192,8 @@ export default function AdminOrdersPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <SuperAdminShopSelector />
           <Link
             href="/admin/customers"
             className="flex items-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold shadow-xs transition"
@@ -265,6 +308,7 @@ export default function AdminOrdersPage() {
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px] tracking-wider">
                 <tr>
                   <th className="px-5 py-3.5 font-bold">Invoice No</th>
+                  {isSuperAdmin && <th className="px-5 py-3.5 font-bold">Shop</th>}
                   <th className="px-5 py-3.5 font-bold">Date & Time</th>
                   <th className="px-5 py-3.5 font-bold">Customer</th>
                   <th className="px-5 py-3.5 font-bold">Items Sold</th>
@@ -284,6 +328,14 @@ export default function AdminOrdersPage() {
                         </span>
                       )}
                     </td>
+                    {isSuperAdmin && (
+                      <td className="px-5 py-3.5">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[11px] font-semibold">
+                          <Store className="w-3 h-3 shrink-0" />
+                          <span>{order.shop?.name || "—"}</span>
+                        </span>
+                      </td>
+                    )}
                     <td className="px-5 py-3.5 text-slate-600">
                       {new Date(order.createdAt).toLocaleDateString("en-IN", {
                         day: "2-digit",
@@ -298,15 +350,25 @@ export default function AdminOrdersPage() {
                       </span>
                     </td>
                     <td className="px-5 py-3.5 text-slate-800">
-                      <Link
-                        href={`/admin/customers?search=${encodeURIComponent(
-                          order.customerPhone || (order.customerName !== "Walk-in Customer" ? order.customerName : "") || ""
-                        )}`}
-                        className="font-semibold block hover:text-indigo-600 hover:underline transition"
-                        title="View customer user profile & orders"
-                      >
-                        {order.customerName || "Walk-in Customer"}
-                      </Link>
+                      {order.customerPhone &&
+                      order.customerName &&
+                      !["walk-in customer", "walk-in", "walkin"].includes(
+                        order.customerName.trim().toLowerCase()
+                      ) ? (
+                        <Link
+                          href={`/admin/customers?search=${encodeURIComponent(
+                            order.customerPhone
+                          )}`}
+                          className="font-semibold block hover:text-indigo-600 hover:underline transition"
+                          title="View customer user profile & orders"
+                        >
+                          {order.customerName}
+                        </Link>
+                      ) : (
+                        <span className="font-semibold block">
+                          {order.customerName || "Walk-in Customer"}
+                        </span>
+                      )}
                       {order.customerPhone && (
                         <span className="text-[10px] text-slate-400 font-mono">
                           {order.customerPhone}
@@ -407,6 +469,10 @@ export default function AdminOrdersPage() {
         isOpen={isBillModalOpen}
         onClose={() => setIsBillModalOpen(false)}
         order={selectedOrder}
+        storeName={selectedOrderShop?.name || undefined}
+        storeAddress={billShopAddress}
+        storePhone={selectedOrderShop?.mobile || undefined}
+        gstin={selectedOrderShop?.gstin || undefined}
       />
     </div>
   );

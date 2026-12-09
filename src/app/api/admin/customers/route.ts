@@ -1,8 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApprovedShopSession } from "@/lib/auth";
+import { requireApprovedShopSession, resolveShopScope } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
+
+const WALK_IN_NAMES = new Set([
+  "walk-in customer",
+  "walk-in",
+  "walkin",
+  "walkin customer",
+]);
+
+function hasValidCustomerNameAndPhone(
+  name?: string | null,
+  phone?: string | null
+): boolean {
+  const trimmedName = (name || "").trim();
+  const trimmedPhone = (phone || "").trim();
+  if (!trimmedName || !trimmedPhone) return false;
+  if (WALK_IN_NAMES.has(trimmedName.toLowerCase())) return false;
+  return true;
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -14,12 +32,25 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search")?.trim().toLowerCase() || "";
     const paymentMethod = searchParams.get("paymentMethod") || "";
-    const customerType = searchParams.get("type") || "all"; // all, named, walkin
     const dateRange = searchParams.get("dateRange") || "all"; // all, today, week, month
+    const requestedShopId = searchParams.get("shopId");
 
-    // Build where clause
-    const shopId = session.admin.shopId || "__no_shop__";
-    const where: any = { shopId };
+    const { isSuperAdmin, shopFilter, errorResponse: scopeError } =
+      resolveShopScope(session, requestedShopId);
+    if (scopeError) {
+      return scopeError;
+    }
+
+    // Build where clause: strictly require both customerName and customerPhone
+    const where: any = {
+      ...shopFilter,
+      AND: [
+        { customerName: { not: null } },
+        { customerName: { not: "" } },
+        { customerPhone: { not: null } },
+        { customerPhone: { not: "" } },
+      ],
+    };
 
     if (paymentMethod) {
       where.paymentMethod = paymentMethod;
@@ -28,7 +59,11 @@ export async function GET(req: NextRequest) {
     if (dateRange !== "all") {
       const now = new Date();
       if (dateRange === "today") {
-        const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const startOfDay = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate()
+        );
         where.createdAt = { gte: startOfDay };
       } else if (dateRange === "week") {
         const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -49,12 +84,26 @@ export async function GET(req: NextRequest) {
           admin: {
             select: { name: true, email: true },
           },
+          shop: {
+            select: {
+              id: true,
+              name: true,
+              address: true,
+              city: true,
+              state: true,
+              pincode: true,
+              mobile: true,
+              gstin: true,
+            },
+          },
           returns: true,
         },
       });
     } catch (dbErr: any) {
       console.warn("Error querying orders for customers API:", dbErr.message);
       return NextResponse.json({
+        success: true,
+        isSuperAdmin,
         customers: [],
         allOrders: [],
         stats: {
@@ -62,14 +111,20 @@ export async function GET(req: NextRequest) {
           totalNamedCustomers: 0,
           totalOrders: 0,
           totalRevenue: 0,
+          totalRefunded: 0,
           repeatCustomers: 0,
           avgOrderValue: 0,
         },
       });
     }
 
+    // Strictly keep only orders that have BOTH a real customer user name and a mobile number (no walk-in users)
+    const validCustomerOrders = allDbOrders.filter((order: any) =>
+      hasValidCustomerNameAndPhone(order.customerName, order.customerPhone)
+    );
+
     // Format orders
-    const formattedOrders = allDbOrders.map((order: any) => {
+    const formattedOrders = validCustomerOrders.map((order: any) => {
       const totalAmount = Number(order.totalAmount || 0);
       const returnsList = order.returns || [];
       const returnedAmount = returnsList.reduce(
@@ -82,8 +137,8 @@ export async function GET(req: NextRequest) {
         id: order.id,
         orderNumber: order.orderNumber,
         createdAt: order.createdAt,
-        customerName: order.customerName || "Walk-in Customer",
-        customerPhone: order.customerPhone || null,
+        customerName: order.customerName.trim(),
+        customerPhone: order.customerPhone.trim(),
         subtotal: Number(order.subtotal || 0),
         discountAmount: Number(order.discountAmount || 0),
         couponCode: order.couponCode,
@@ -99,7 +154,13 @@ export async function GET(req: NextRequest) {
         notes: order.notes,
         adminName: order.admin?.name || "Cashier",
         adminEmail: order.admin?.email,
-        itemsCount: (order.items || []).reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0),
+        shopId: order.shopId || null,
+        shop: order.shop || null,
+        shopName: order.shop?.name || null,
+        itemsCount: (order.items || []).reduce(
+          (sum: number, it: any) => sum + (Number(it.quantity) || 1),
+          0
+        ),
         items: (order.items || []).map((it: any) => ({
           id: it.id,
           productId: it.productId,
@@ -116,35 +177,19 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    // Group orders by Customer
+    // Group orders by Customer phone number
     const customerMap = new Map<string, any>();
 
     for (const order of formattedOrders) {
-      const hasPhone = Boolean(order.customerPhone && order.customerPhone.trim());
-      const hasSpecificName =
-        Boolean(order.customerName) &&
-        order.customerName.trim().toLowerCase() !== "walk-in customer" &&
-        order.customerName.trim() !== "";
-
-      let groupKey: string;
-      let isWalkIn = false;
-
-      if (hasPhone) {
-        groupKey = `phone:${order.customerPhone.trim()}`;
-      } else if (hasSpecificName) {
-        groupKey = `name:${order.customerName.trim().toLowerCase()}`;
-      } else {
-        // Walk-in without phone
-        groupKey = `walkin:${order.id}`;
-        isWalkIn = true;
-      }
+      const groupKey = `phone:${order.customerPhone}`;
 
       if (!customerMap.has(groupKey)) {
         customerMap.set(groupKey, {
           id: groupKey,
-          name: order.customerName || "Walk-in Customer",
-          phone: order.customerPhone || null,
-          isWalkIn,
+          name: order.customerName,
+          phone: order.customerPhone,
+          isWalkIn: false,
+          shopNames: [] as string[],
           totalOrders: 0,
           totalSpent: 0,
           totalRefunded: 0,
@@ -157,12 +202,8 @@ export async function GET(req: NextRequest) {
       }
 
       const cust = customerMap.get(groupKey)!;
-      // If previously walkin name, but current order has a specific name, update to specific name
-      if (hasSpecificName && cust.name === "Walk-in Customer") {
-        cust.name = order.customerName;
-      }
-      if (hasPhone && !cust.phone) {
-        cust.phone = order.customerPhone;
+      if (order.shopName && !cust.shopNames.includes(order.shopName)) {
+        cust.shopNames.push(order.shopName);
       }
 
       cust.totalOrders += 1;
@@ -171,6 +212,8 @@ export async function GET(req: NextRequest) {
       cust.totalReturnsCount += (order.returns || []).length;
       if (new Date(order.createdAt) > new Date(cust.lastOrderDate)) {
         cust.lastOrderDate = order.createdAt;
+        // Keep most recent recorded name if customer updated spelling
+        cust.name = order.customerName;
       }
       if (new Date(order.createdAt) < new Date(cust.firstOrderDate)) {
         cust.firstOrderDate = order.createdAt;
@@ -190,21 +233,19 @@ export async function GET(req: NextRequest) {
 
     // Sort customer list: most recent order first
     customerList.sort(
-      (a, b) => new Date(b.lastOrderDate).getTime() - new Date(a.lastOrderDate).getTime()
+      (a, b) =>
+        new Date(b.lastOrderDate).getTime() -
+        new Date(a.lastOrderDate).getTime()
     );
-
-    // Filter by customerType
-    if (customerType === "named") {
-      customerList = customerList.filter((c) => !c.isWalkIn);
-    } else if (customerType === "walkin") {
-      customerList = customerList.filter((c) => c.isWalkIn);
-    }
 
     // Filter by search query
     if (search) {
       customerList = customerList.filter((c) => {
         const matchesName = c.name?.toLowerCase().includes(search);
         const matchesPhone = c.phone?.toLowerCase().includes(search);
+        const matchesShop = c.shopNames?.some((s: string) =>
+          s.toLowerCase().includes(search)
+        );
         const matchesOrder = c.orders.some(
           (o: any) =>
             o.orderNumber.toLowerCase().includes(search) ||
@@ -214,7 +255,7 @@ export async function GET(req: NextRequest) {
                 it.sku.toLowerCase().includes(search)
             )
         );
-        return matchesName || matchesPhone || matchesOrder;
+        return matchesName || matchesPhone || matchesShop || matchesOrder;
       });
     }
 
@@ -224,8 +265,9 @@ export async function GET(req: NextRequest) {
       filteredOrders = formattedOrders.filter((o: any) => {
         return (
           o.orderNumber.toLowerCase().includes(search) ||
-          (o.customerName && o.customerName.toLowerCase().includes(search)) ||
-          (o.customerPhone && o.customerPhone.toLowerCase().includes(search)) ||
+          o.customerName.toLowerCase().includes(search) ||
+          o.customerPhone.toLowerCase().includes(search) ||
+          (o.shopName && o.shopName.toLowerCase().includes(search)) ||
           o.items.some(
             (it: any) =>
               it.productName.toLowerCase().includes(search) ||
@@ -235,16 +277,21 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Calculate overall stats
-    const totalRevenue = formattedOrders.reduce((sum, o) => sum + o.netAmount, 0);
-    const totalRefunded = formattedOrders.reduce((sum, o) => sum + o.returnedAmount, 0);
-    const totalOrders = formattedOrders.length;
-    const namedCustomers = customerList.filter((c) => !c.isWalkIn);
+    // Calculate stats strictly across filtered customer orders
+    const totalRevenue = filteredOrders.reduce(
+      (sum: number, o: any) => sum + o.netAmount,
+      0
+    );
+    const totalRefunded = filteredOrders.reduce(
+      (sum: number, o: any) => sum + o.returnedAmount,
+      0
+    );
+    const totalOrders = filteredOrders.length;
     const repeatCustomers = customerList.filter((c) => c.totalOrders > 1);
 
     const stats = {
       totalCustomers: customerList.length,
-      totalNamedCustomers: namedCustomers.length,
+      totalNamedCustomers: customerList.length,
       totalOrders,
       totalRevenue,
       totalRefunded,
@@ -254,6 +301,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      isSuperAdmin,
       customers: customerList,
       allOrders: filteredOrders,
       stats,

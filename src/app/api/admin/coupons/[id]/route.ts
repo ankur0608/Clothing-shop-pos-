@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApprovedShopSession } from "@/lib/auth";
+import { requireApprovedShopSession, resolveShopScope } from "@/lib/auth";
 
 export async function PATCH(
   req: NextRequest,
@@ -13,13 +13,17 @@ export async function PATCH(
     }
 
     const { id } = await params;
-    const shopId = session.admin.shopId;
-    if (!shopId) {
-      return NextResponse.json({ error: "No shop assigned to your account." }, { status: 400 });
+    const { shopFilter, errorResponse: scopeError } = resolveShopScope(
+      session,
+      null,
+      { requireShopForTenant: true }
+    );
+    if (scopeError) {
+      return scopeError;
     }
     const existingCoupon = await prisma.coupon.findFirst({
-      where: { id, shopId },
-      select: { id: true },
+      where: { id, ...shopFilter },
+      select: { id: true, shopId: true },
     });
     if (!existingCoupon) {
       return NextResponse.json({ error: "Coupon not found" }, { status: 404 });
@@ -31,7 +35,7 @@ export async function PATCH(
       const cleanCode = body.code.trim().toUpperCase();
       const existing = await prisma.coupon.findFirst({
         where: {
-          shopId,
+          shopId: existingCoupon.shopId,
           code: cleanCode,
           NOT: { id },
         },
@@ -92,12 +96,16 @@ export async function DELETE(
     }
 
     const { id } = await params;
-    const shopId = session.admin.shopId;
-    if (!shopId) {
-      return NextResponse.json({ error: "No shop assigned to your account." }, { status: 400 });
+    const { shopFilter, errorResponse: scopeError } = resolveShopScope(
+      session,
+      null,
+      { requireShopForTenant: true }
+    );
+    if (scopeError) {
+      return scopeError;
     }
     const existingCoupon = await prisma.coupon.findFirst({
-      where: { id, shopId },
+      where: { id, ...shopFilter },
       select: { id: true },
     });
     if (!existingCoupon) {

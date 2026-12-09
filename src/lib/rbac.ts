@@ -69,15 +69,21 @@ const ROUTE_RULES: RouteRule[] = [
   },
   {
     prefix: "/admin/products",
-    check: (admin) => admin.role === "ADMIN" && isShopApproved(admin),
+    check: (admin) =>
+      admin.role === "SUPER_ADMIN" ||
+      (admin.role === "ADMIN" && isShopApproved(admin)),
   },
   {
     prefix: "/admin/barcodes",
-    check: (admin) => admin.role === "ADMIN" && isShopApproved(admin),
+    check: (admin) =>
+      admin.role === "SUPER_ADMIN" ||
+      (admin.role === "ADMIN" && isShopApproved(admin)),
   },
   {
     prefix: "/admin/coupons",
-    check: (admin) => admin.role === "ADMIN" && isShopApproved(admin),
+    check: (admin) =>
+      admin.role === "SUPER_ADMIN" ||
+      (admin.role === "ADMIN" && isShopApproved(admin)),
   },
   {
     prefix: "/admin/pos",
@@ -88,20 +94,23 @@ const ROUTE_RULES: RouteRule[] = [
   {
     prefix: "/admin/orders",
     check: (admin) =>
-      (admin.role === "ADMIN" || admin.role === "SUB_ADMIN") &&
-      isShopApproved(admin),
+      admin.role === "SUPER_ADMIN" ||
+      ((admin.role === "ADMIN" || admin.role === "SUB_ADMIN") &&
+        isShopApproved(admin)),
   },
   {
     prefix: "/admin/customers",
     check: (admin) =>
-      (admin.role === "ADMIN" || admin.role === "SUB_ADMIN") &&
-      isShopApproved(admin),
+      admin.role === "SUPER_ADMIN" ||
+      ((admin.role === "ADMIN" || admin.role === "SUB_ADMIN") &&
+        isShopApproved(admin)),
   },
   {
     prefix: "/admin/returns",
     check: (admin) =>
-      (admin.role === "ADMIN" || admin.role === "SUB_ADMIN") &&
-      isShopApproved(admin),
+      admin.role === "SUPER_ADMIN" ||
+      ((admin.role === "ADMIN" || admin.role === "SUB_ADMIN") &&
+        isShopApproved(admin)),
   },
 ];
 

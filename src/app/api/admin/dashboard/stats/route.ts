@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApprovedShopSession } from "@/lib/auth";
+import { requireApprovedShopSession, resolveShopScope } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -51,11 +51,16 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const period = searchParams.get("period") || "today";
+    const requestedShopId = searchParams.get("shopId");
     const { start, end } = getRange(period);
-    const shopId = session.admin.shopId || "__no_shop__";
+    const { isSuperAdmin, shopFilter, errorResponse: scopeError } =
+      resolveShopScope(session, requestedShopId);
+    if (scopeError) {
+      return scopeError;
+    }
 
     // Date filters for orders and returns
-    const orderDateFilter: any = { shopId };
+    const orderDateFilter: any = { ...shopFilter };
     if (start && end) {
       orderDateFilter.createdAt = { gte: start, lte: end };
     }
@@ -67,11 +72,14 @@ export async function GET(req: NextRequest) {
       [windowOrders, allOrders] = await Promise.all([
         (prisma as any).order.findMany({
           where: orderDateFilter,
-          include: { items: true },
+          include: {
+            items: true,
+            shop: { select: { id: true, name: true } },
+          },
           orderBy: { createdAt: "desc" },
         }),
         (prisma as any).order.findMany({
-          where: { shopId },
+          where: { ...shopFilter },
           select: {
             id: true,
             orderNumber: true,
@@ -91,7 +99,7 @@ export async function GET(req: NextRequest) {
     let windowReturns: any[] = [];
     let todayReturns: any[] = [];
     try {
-      const returnWhere: any = { shopId };
+      const returnWhere: any = { ...shopFilter };
       if (start && end) {
         returnWhere.createdAt = { gte: start, lte: end };
       }
@@ -103,16 +111,28 @@ export async function GET(req: NextRequest) {
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
       todayReturns = await (prisma as any).return.findMany({
-        where: { shopId, createdAt: { gte: todayStart } },
+        where: { ...shopFilter, createdAt: { gte: todayStart } },
       });
     } catch {
       // If Return table not queried, fallback to raw or empty
       try {
+        const conditions: string[] = [];
+        const rawParams: any[] = [];
+        if (shopFilter.shopId) {
+          rawParams.push(shopFilter.shopId);
+          conditions.push(`"shopId" = $${rawParams.length}`);
+        }
+        if (start && end) {
+          rawParams.push(start, end);
+          conditions.push(
+            `"createdAt" >= $${rawParams.length - 1} AND "createdAt" <= $${rawParams.length}`
+          );
+        }
+        const whereSql =
+          conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
         const raw: any[] = await prisma.$queryRawUnsafe(
-          `SELECT * FROM "Return" WHERE "shopId" = $1 ${
-            start && end ? `AND "createdAt" >= $2 AND "createdAt" <= $3` : ""
-          }`,
-          ...(start && end ? [shopId, start, end] : [shopId])
+          `SELECT * FROM "Return" ${whereSql}`,
+          ...rawParams
         );
         windowReturns = raw || [];
       } catch {
@@ -124,9 +144,10 @@ export async function GET(req: NextRequest) {
     let products: any[] = [];
     try {
       products = await (prisma as any).product.findMany({
-        where: { shopId },
+        where: { ...shopFilter },
         include: {
           variants: true,
+          shop: { select: { id: true, name: true } },
         },
       });
     } catch {
@@ -136,12 +157,14 @@ export async function GET(req: NextRequest) {
     // Flatten all variants
     const allVariants: any[] = [];
     products.forEach((p) => {
+      const shopName = p.shop?.name || null;
       if (p.variants && p.variants.length > 0) {
         p.variants.forEach((v: any) => {
           allVariants.push({
             id: v.id,
             productId: p.id,
             productName: p.name,
+            shopName,
             sku: v.sku,
             size: v.size,
             color: v.color,
@@ -157,6 +180,7 @@ export async function GET(req: NextRequest) {
           id: p.id,
           productId: p.id,
           productName: p.name,
+          shopName,
           sku: p.sku,
           size: "Standard",
           color: "Standard",
@@ -288,6 +312,7 @@ export async function GET(req: NextRequest) {
       id: o.id,
       orderNumber: o.orderNumber,
       customerName: o.customerName || "Walk-in Customer",
+      shopName: o.shop?.name || null,
       totalAmount: Number(o.totalAmount || 0),
       paymentMethod: o.paymentMethod || "CASH",
       isDue: Number(o.amountPaid || 0) < Number(o.totalAmount || 0),
@@ -297,6 +322,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       period,
+      isSuperAdmin,
       metrics: {
         netSales,
         grossRevenue,

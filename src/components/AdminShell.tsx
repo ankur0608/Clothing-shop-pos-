@@ -30,6 +30,11 @@ import {
   getRoleDisplayName,
   isShopApproved,
 } from "@/lib/rbac";
+import {
+  SuperAdminShopProvider,
+  SuperAdminShopSelector,
+  useSuperAdminShop,
+} from "@/components/SuperAdminShopContext";
 
 interface AdminShellProps {
   admin: {
@@ -57,8 +62,17 @@ interface AdminShellProps {
 }
 
 export default function AdminShell({ admin, children }: AdminShellProps) {
+  return (
+    <SuperAdminShopProvider isSuperAdmin={admin.role === "SUPER_ADMIN"}>
+      <AdminShellContent admin={admin}>{children}</AdminShellContent>
+    </SuperAdminShopProvider>
+  );
+}
+
+function AdminShellContent({ admin, children }: AdminShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { selectedShop } = useSuperAdminShop();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -125,6 +139,36 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
           label: "Dashboard",
           href: "/admin/dashboard",
           icon: LayoutDashboard,
+        },
+        {
+          label: "Sales & Invoices",
+          href: "/admin/orders",
+          icon: Receipt,
+        },
+        {
+          label: "Customers & Orders",
+          href: "/admin/customers",
+          icon: Users,
+        },
+        {
+          label: "Returns & Exchanges",
+          href: "/admin/returns",
+          icon: RotateCcw,
+        },
+        {
+          label: "Products",
+          href: "/admin/products",
+          icon: Shirt,
+        },
+        {
+          label: "Barcode Labels",
+          href: "/admin/barcodes",
+          icon: Barcode,
+        },
+        {
+          label: "Coupons",
+          href: "/admin/coupons",
+          icon: TicketPercent,
         },
         {
           label: "Admin Logs",
@@ -265,7 +309,9 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
             {!desktopCollapsed && (
               <div className="min-w-0">
                 <h1 className="font-bold text-slate-900 tracking-tight text-sm leading-tight truncate">
-                  {admin.shop?.name || "Clothing POS"}
+                  {admin.role === "SUPER_ADMIN"
+                    ? selectedShop?.name || "All Shops POS"
+                    : admin.shop?.name || "Clothing POS"}
                 </h1>
                 <p className="text-[11px] text-slate-400 font-medium truncate">
                   {getRoleDisplayName(admin.role)}
@@ -541,12 +587,23 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
             {/* Desktop Workspace Title */}
             <div className="hidden lg:block">
               <h2 className="text-sm font-semibold text-slate-700">
-                Admin Workspace
+                {admin.role === "SUPER_ADMIN"
+                  ? selectedShop
+                    ? `Super Admin · ${selectedShop.name}`
+                    : "Super Admin · All Shops"
+                  : "Admin Workspace"}
               </h2>
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {/* Super Admin Shop Name Dropdown */}
+            {admin.role === "SUPER_ADMIN" && (
+              <div className="hidden sm:flex">
+                <SuperAdminShopSelector />
+              </div>
+            )}
+
             {/* Status Pill */}
             {approved ? (
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/90 text-emerald-700 text-[11px] font-semibold">
@@ -593,6 +650,16 @@ export default function AdminShell({ admin, children }: AdminShellProps) {
             </Link>
           </div>
         </header>
+
+        {/* Mobile Super Admin Shop Filter Strip */}
+        {admin.role === "SUPER_ADMIN" && (
+          <div className="sm:hidden bg-white border-b border-slate-200/80 px-3 py-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              Viewing Shop
+            </span>
+            <SuperAdminShopSelector label="" className="flex-1 justify-between max-w-[240px]" />
+          </div>
+        )}
 
         {/* Page Body with clean full-width responsive layout */}
         <main className="p-3 sm:p-5 lg:p-6 flex-1 w-full overflow-x-clip touch-scroll pb-24 lg:pb-8">

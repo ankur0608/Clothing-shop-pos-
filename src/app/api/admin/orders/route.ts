@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApprovedShopSession } from "@/lib/auth";
+import { requireApprovedShopSession, resolveShopScope } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -10,22 +10,22 @@ export async function GET(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
-    if (!session.admin.shopId) {
-      return NextResponse.json(
-        { error: "No shop assigned to your account." },
-        { status: 400 }
-      );
-    }
-    const shopId = session.admin.shopId;
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search")?.trim() || "";
     const paymentMethod = searchParams.get("paymentMethod") || "";
+    const requestedShopId = searchParams.get("shopId");
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const limit = Math.max(1, parseInt(searchParams.get("limit") || "20", 10));
     const skip = (page - 1) * limit;
 
-    const where: any = { shopId };
+    const { isSuperAdmin, shopFilter, errorResponse: scopeError } =
+      resolveShopScope(session, requestedShopId, { requireShopForTenant: true });
+    if (scopeError) {
+      return scopeError;
+    }
+
+    const where: any = { ...shopFilter };
     if (paymentMethod) {
       where.paymentMethod = paymentMethod;
     }
@@ -34,11 +34,14 @@ export async function GET(req: NextRequest) {
         { orderNumber: { contains: search, mode: "insensitive" } },
         { customerName: { contains: search, mode: "insensitive" } },
         { customerPhone: { contains: search, mode: "insensitive" } },
+        ...(isSuperAdmin
+          ? [{ shop: { name: { contains: search, mode: "insensitive" } } }]
+          : []),
       ];
     }
 
     try {
-      const [totalCount, orders] = await Promise.all([
+      const [totalCount, orders, allMatchingOrders] = await Promise.all([
         (prisma as any).order.count({ where }),
         (prisma as any).order.findMany({
           where,
@@ -50,6 +53,28 @@ export async function GET(req: NextRequest) {
             returns: true,
             admin: {
               select: { name: true, email: true },
+            },
+            shop: {
+              select: {
+                id: true,
+                name: true,
+                address: true,
+                city: true,
+                state: true,
+                pincode: true,
+                mobile: true,
+                gstin: true,
+              },
+            },
+          },
+        }),
+        (prisma as any).order.findMany({
+          where,
+          select: {
+            totalAmount: true,
+            paymentMethod: true,
+            returns: {
+              select: { refundAmount: true },
             },
           },
         }),
@@ -69,10 +94,38 @@ export async function GET(req: NextRequest) {
         };
       });
 
+      let totalRevenue = 0;
+      let totalRefunded = 0;
+      let cashSales = 0;
+      let upiSales = 0;
+      let cardSales = 0;
+
+      for (const ord of allMatchingOrders) {
+        const retAmt = (ord.returns || []).reduce(
+          (sum: number, r: any) => sum + Number(r.refundAmount || 0),
+          0
+        );
+        const netAmt = Math.max(0, Number(ord.totalAmount || 0) - retAmt);
+        totalRefunded += retAmt;
+        totalRevenue += netAmt;
+        if (ord.paymentMethod === "CASH") cashSales += netAmt;
+        else if (ord.paymentMethod === "UPI") upiSales += netAmt;
+        else if (ord.paymentMethod === "CARD") cardSales += netAmt;
+      }
+
       const totalPages = Math.ceil(totalCount / limit) || 1;
 
       return NextResponse.json({
         orders: enrichedOrders,
+        isSuperAdmin,
+        summary: {
+          totalRevenue,
+          totalRefunded,
+          totalBills: totalCount,
+          cashSales,
+          upiSales,
+          cardSales,
+        },
         pagination: {
           page,
           limit,
@@ -87,6 +140,15 @@ export async function GET(req: NextRequest) {
       console.warn("Orders table query error (run prisma db push):", dbErr.message);
       return NextResponse.json({
         orders: [],
+        isSuperAdmin,
+        summary: {
+          totalRevenue: 0,
+          totalRefunded: 0,
+          totalBills: 0,
+          cashSales: 0,
+          upiSales: 0,
+          cardSales: 0,
+        },
         pagination: {
           page: 1,
           limit,

@@ -30,6 +30,7 @@ import {
   ScanLine,
   Printer,
   QrCode,
+  Store,
 } from "lucide-react";
 import { generateRetailBarcode } from "@/lib/barcode";
 import BarcodeRenderer from "@/components/BarcodeRenderer";
@@ -37,6 +38,10 @@ import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import BarcodeLabelModal from "@/components/BarcodeLabelModal";
 import RefreshButton from "@/components/RefreshButton";
 import { fetchWithAdminCache, invalidateAdminCache } from "@/lib/admin-cache";
+import {
+  SuperAdminShopSelector,
+  useSuperAdminShop,
+} from "@/components/SuperAdminShopContext";
 
 export interface ProductVariant {
   id?: string;
@@ -65,6 +70,7 @@ export interface Product {
   isActive: boolean;
   createdAt: string;
   variants?: ProductVariant[];
+  shop?: { id: string; name: string } | null;
 }
 
 const PRESET_SIZES = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "28", "30", "32", "34", "36"];
@@ -86,6 +92,7 @@ const PRESET_COLORS: { name: string; hex: string }[] = [
 function AdminProductsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { isSuperAdmin, selectedShopId } = useSuperAdminShop();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -198,9 +205,13 @@ function AdminProductsContent() {
       if (search) params.set("search", search);
       if (selectedCategory) params.set("category", selectedCategory);
       if (selectedSizeFilter) params.set("size", selectedSizeFilter);
+      if (isSuperAdmin && selectedShopId) {
+        params.set("shopId", selectedShopId);
+      }
 
       const queryStr = params.toString();
-      const cacheKey = `products:${queryStr || "all"}`;
+      const cacheScope = isSuperAdmin ? `shop:${selectedShopId}` : "tenant";
+      const cacheKey = `products:${cacheScope}:${queryStr || "all"}`;
       const list = await fetchWithAdminCache<Product[]>(
         cacheKey,
         async () => {
@@ -224,7 +235,7 @@ function AdminProductsContent() {
 
   useEffect(() => {
     fetchProducts();
-  }, [search, selectedCategory, selectedSizeFilter]);
+  }, [search, selectedCategory, selectedSizeFilter, selectedShopId]);
 
   // Helper to generate SKU suffix
   const buildVariantSku = (baseSku: string, color: string, size: string) => {
@@ -580,6 +591,9 @@ function AdminProductsContent() {
 
       const payload = {
         ...formData,
+        ...(isSuperAdmin && !editingProduct && selectedShopId !== "all"
+          ? { shopId: selectedShopId }
+          : {}),
         stock: totalStock || formData.stock,
         size: selectedSizes.join(", "),
         color: selectedColors.join(", "),
@@ -684,6 +698,7 @@ function AdminProductsContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <SuperAdminShopSelector />
           <RefreshButton onClick={() => fetchProducts(true)} loading={loading} />
 
           <button
@@ -829,6 +844,12 @@ function AdminProductsContent() {
                               <div className="text-[11px] font-mono text-slate-400">
                                 SKU: {item.sku}
                               </div>
+                              {isSuperAdmin && item.shop?.name && (
+                                <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-semibold">
+                                  <Store className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{item.shop.name}</span>
+                                </span>
+                              )}
                             </div>
                           </div>
                         </td>
