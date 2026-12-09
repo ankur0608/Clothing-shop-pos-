@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApprovedShopSession } from "@/lib/auth";
+import { requireApprovedShopSession, resolveShopScope } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
   try {
@@ -8,21 +8,21 @@ export async function GET(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
-    if (!session.admin.shopId) {
-      return NextResponse.json(
-        { error: "No shop assigned to your account." },
-        { status: 400 }
-      );
-    }
-    const shopId = session.admin.shopId;
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search") || "";
     const category = searchParams.get("category") || "";
     const size = searchParams.get("size") || "";
     const color = searchParams.get("color") || "";
+    const requestedShopId = searchParams.get("shopId");
 
-    const where: any = { shopId };
+    const { isSuperAdmin, shopFilter, errorResponse: scopeError } =
+      resolveShopScope(session, requestedShopId, { requireShopForTenant: true });
+    if (scopeError) {
+      return scopeError;
+    }
+
+    const where: any = { ...shopFilter };
     if (search) {
       where.OR = [
         { name: { contains: search, mode: "insensitive" } },
@@ -80,6 +80,9 @@ export async function GET(req: NextRequest) {
           variants: {
             orderBy: [{ color: "asc" }, { size: "asc" }],
           },
+          shop: {
+            select: { id: true, name: true },
+          },
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -90,6 +93,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      isSuperAdmin,
       products: products || [],
       pagination: {
         page,
@@ -118,14 +122,6 @@ export async function POST(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
-    if (!session.admin.shopId) {
-      return NextResponse.json(
-        { error: "No shop assigned to your account." },
-        { status: 400 }
-      );
-    }
-    const shopId = session.admin.shopId;
-
     const body = await req.json();
     const {
       name,
@@ -139,7 +135,27 @@ export async function POST(req: NextRequest) {
       stock,
       isActive,
       variants,
+      shopId: bodyShopId,
     } = body;
+
+    const shopId =
+      session.admin.role === "SUPER_ADMIN"
+        ? (typeof bodyShopId === "string" && bodyShopId.trim() && bodyShopId.trim() !== "all"
+            ? bodyShopId.trim()
+            : session.admin.shopId)
+        : session.admin.shopId;
+
+    if (!shopId) {
+      return NextResponse.json(
+        {
+          error:
+            session.admin.role === "SUPER_ADMIN"
+              ? "Please select a specific shop before adding a product."
+              : "No shop assigned to your account.",
+        },
+        { status: 400 }
+      );
+    }
 
     if (!name || !sku) {
       return NextResponse.json(

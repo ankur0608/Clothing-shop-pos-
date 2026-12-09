@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApprovedShopSession } from "@/lib/auth";
+import { requireApprovedShopSession, resolveShopScope } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
   try {
@@ -8,13 +8,6 @@ export async function GET(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
-    if (!session.admin.shopId) {
-      return NextResponse.json(
-        { error: "No shop assigned to your account." },
-        { status: 400 }
-      );
-    }
-    const shopId = session.admin.shopId;
 
     if (!prisma?.coupon) {
       console.warn("Prisma Coupon model not initialized. Returning fallback empty array.");
@@ -26,16 +19,28 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
+    const requestedShopId = searchParams.get("shopId");
+    const { isSuperAdmin, shopFilter, errorResponse: scopeError } =
+      resolveShopScope(session, requestedShopId, { requireShopForTenant: true });
+    if (scopeError) {
+      return scopeError;
+    }
+
     const hasPagination = searchParams.has("page") || searchParams.has("limit");
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const limit = Math.max(1, parseInt(searchParams.get("limit") || "20", 10));
     const skip = (page - 1) * limit;
 
     const [totalCount, coupons] = await Promise.all([
-      prisma.coupon.count({ where: { shopId } }),
+      prisma.coupon.count({ where: { ...shopFilter } }),
       prisma.coupon.findMany({
-        where: { shopId },
+        where: { ...shopFilter },
         ...(hasPagination ? { skip, take: limit } : {}),
+        include: {
+          shop: {
+            select: { id: true, name: true },
+          },
+        },
         orderBy: { createdAt: "desc" },
       }),
     ]);
@@ -45,6 +50,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      isSuperAdmin,
       coupons: coupons || [],
       pagination: {
         page,
@@ -72,14 +78,6 @@ export async function POST(req: NextRequest) {
     if (errorResponse || !session) {
       return errorResponse!;
     }
-    if (!session.admin.shopId) {
-      return NextResponse.json(
-        { error: "No shop assigned to your account." },
-        { status: 400 }
-      );
-    }
-    const shopId = session.admin.shopId;
-
     const body = await req.json();
     const {
       code,
@@ -93,7 +91,27 @@ export async function POST(req: NextRequest) {
       isActive,
       neverExpires,
       isUnlimited,
+      shopId: bodyShopId,
     } = body;
+
+    const shopId =
+      session.admin.role === "SUPER_ADMIN"
+        ? (typeof bodyShopId === "string" && bodyShopId.trim() && bodyShopId.trim() !== "all"
+            ? bodyShopId.trim()
+            : session.admin.shopId)
+        : session.admin.shopId;
+
+    if (!shopId) {
+      return NextResponse.json(
+        {
+          error:
+            session.admin.role === "SUPER_ADMIN"
+              ? "Please select a specific shop before creating a coupon."
+              : "No shop assigned to your account.",
+        },
+        { status: 400 }
+      );
+    }
 
     if (!code) {
       return NextResponse.json(

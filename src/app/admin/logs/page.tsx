@@ -13,9 +13,14 @@ import {
   Globe,
   Loader2,
   AlertCircle,
+  Store,
 } from "lucide-react";
 import RefreshButton from "@/components/RefreshButton";
 import { fetchWithAdminCache } from "@/lib/admin-cache";
+import {
+  SuperAdminShopSelector,
+  useSuperAdminShop,
+} from "@/components/SuperAdminShopContext";
 
 interface AdminInfo {
   id: string;
@@ -36,6 +41,13 @@ interface AdminLogEntry {
   status: string;
   ipAddress: string | null;
   userAgent: string | null;
+  admin?: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    shop?: { id: string; name: string } | null;
+  } | null;
 }
 
 interface LogsResponse {
@@ -45,6 +57,7 @@ interface LogsResponse {
 }
 
 export default function AdminLogsPage() {
+  const { isSuperAdmin, selectedShopId } = useSuperAdminShop();
   const [data, setData] = useState<LogsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -53,10 +66,18 @@ export default function AdminLogsPage() {
     try {
       setLoading(true);
       setError(null);
+      const params = new URLSearchParams();
+      if (isSuperAdmin && selectedShopId) {
+        params.set("shopId", selectedShopId);
+      }
+      const queryStr = params.toString();
+      const cacheScope = isSuperAdmin ? `shop:${selectedShopId}` : "tenant";
       const result = await fetchWithAdminCache<LogsResponse>(
-        "logs",
+        `logs:${cacheScope}`,
         async () => {
-          const res = await fetch("/api/admin/logs");
+          const res = await fetch(
+            `/api/admin/logs${queryStr ? `?${queryStr}` : ""}`
+          );
           const json = await res.json();
           if (!res.ok) {
             throw new Error(json.error || "Failed to fetch admin logs");
@@ -79,7 +100,7 @@ export default function AdminLogsPage() {
 
   useEffect(() => {
     fetchLogs();
-  }, []);
+  }, [selectedShopId]);
 
   const formatDate = (date: string | null) => {
     if (!date) return "—";
@@ -126,7 +147,8 @@ export default function AdminLogsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <SuperAdminShopSelector />
           <RefreshButton onClick={() => fetchLogs(true)} loading={loading} />
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold">
             <Activity className="w-3.5 h-3.5 text-indigo-600" />
@@ -254,6 +276,8 @@ export default function AdminLogsPage() {
               <table className="min-w-[700px] w-full text-left text-xs sm:text-sm">
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
                   <tr>
+                    {isSuperAdmin && <th className="px-5 py-3.5">Admin</th>}
+                    {isSuperAdmin && <th className="px-5 py-3.5">Shop</th>}
                     <th className="px-5 py-3.5">Login Time</th>
                     <th className="px-5 py-3.5">Logout Time</th>
                     <th className="px-5 py-3.5">Duration</th>
@@ -266,6 +290,28 @@ export default function AdminLogsPage() {
                   {logs.length > 0 ? (
                     logs.map((log) => (
                       <tr key={log.id} className="hover:bg-slate-50/80 transition-colors">
+                        {isSuperAdmin && (
+                          <td className="px-5 py-3.5 whitespace-nowrap">
+                            <p className="font-semibold text-slate-900">
+                              {log.admin?.name || "Admin"}
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                              {log.admin?.email || ""}
+                            </p>
+                          </td>
+                        )}
+                        {isSuperAdmin && (
+                          <td className="px-5 py-3.5 whitespace-nowrap">
+                            {log.admin?.shop?.name ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[11px] font-semibold">
+                                <Store className="w-3 h-3 shrink-0" />
+                                <span>{log.admin.shop.name}</span>
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-400">—</span>
+                            )}
+                          </td>
+                        )}
                         <td className="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
                           {formatDate(log.loginAt)}
                         </td>
@@ -321,7 +367,7 @@ export default function AdminLogsPage() {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={6} className="px-5 py-12 text-center text-slate-400 text-xs">
+                      <td colSpan={isSuperAdmin ? 8 : 6} className="px-5 py-12 text-center text-slate-400 text-xs">
                         <Activity className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                         <p className="font-semibold text-slate-600">No session logs found</p>
                         <p className="text-[11px] text-slate-400 mt-0.5">

@@ -2,11 +2,40 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const session = await getAdminSession();
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const requestedShopId = searchParams.get("shopId")?.trim();
+
+    if (
+      session.admin.role === "SUPER_ADMIN" &&
+      requestedShopId &&
+      requestedShopId !== "all"
+    ) {
+      const targetShop = await prisma.shop.findUnique({
+        where: { id: requestedShopId },
+        select: {
+          id: true,
+          name: true,
+          address: true,
+          city: true,
+          state: true,
+          pincode: true,
+          mobile: true,
+          email: true,
+          gstin: true,
+          currency: true,
+        },
+      });
+      return NextResponse.json({
+        success: true,
+        shop: targetShop || null,
+      });
     }
 
     return NextResponse.json({
@@ -57,10 +86,18 @@ export async function PATCH(req: NextRequest) {
         : {}),
     };
 
+    const targetShopId =
+      session.admin.role === "SUPER_ADMIN" &&
+      typeof body.shopId === "string" &&
+      body.shopId.trim() &&
+      body.shopId.trim() !== "all"
+        ? body.shopId.trim()
+        : session.admin.shopId;
+
     let shop;
-    if (session.admin.shopId) {
+    if (targetShopId) {
       shop = await prisma.shop.update({
-        where: { id: session.admin.shopId },
+        where: { id: targetShopId },
         data: shopData,
       });
     } else {

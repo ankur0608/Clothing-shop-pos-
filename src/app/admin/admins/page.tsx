@@ -24,8 +24,14 @@ import {
   Check,
   Ban,
   Clock,
+  BarChart3,
+  Receipt,
 } from "lucide-react";
 import { getRoleDisplayName } from "@/lib/rbac";
+import {
+  SuperAdminShopSelector,
+  useSuperAdminShop,
+} from "@/components/SuperAdminShopContext";
 
 interface ShopData {
   id: string;
@@ -37,6 +43,12 @@ interface ShopData {
   mobile: string;
   email: string | null;
   gstin: string | null;
+  _count?: {
+    orders: number;
+    products: number;
+    returns: number;
+    admins: number;
+  };
 }
 
 interface AdminMember {
@@ -65,7 +77,9 @@ interface AdminMember {
 }
 
 export default function TeamAndShopPage() {
+  const { selectedShopId, setSelectedShopId, refreshShops } = useSuperAdminShop();
   const [admins, setAdmins] = useState<AdminMember[]>([]);
+  const [allShops, setAllShops] = useState<ShopData[]>([]);
   const [shop, setShop] = useState<ShopData | null>(null);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
@@ -83,6 +97,7 @@ export default function TeamAndShopPage() {
   const [newMobile, setNewMobile] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<"SUB_ADMIN" | "ADMIN">("SUB_ADMIN");
+  const [newShopId, setNewShopId] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   // Edit Admin Modal
@@ -112,7 +127,11 @@ export default function TeamAndShopPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/admin/admins");
+      const params = new URLSearchParams();
+      if (selectedShopId) {
+        params.set("shopId", selectedShopId);
+      }
+      const res = await fetch(`/api/admin/admins?${params.toString()}`);
       if (res.status === 403) {
         setForbidden(true);
         return;
@@ -120,17 +139,26 @@ export default function TeamAndShopPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to load team data");
       setAdmins(data.admins || []);
+      setAllShops(data.shops || []);
       setShop(data.shop || null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load data");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedShopId]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    if (selectedShopId && selectedShopId !== "all") {
+      setNewShopId(selectedShopId);
+    } else if (allShops.length > 0) {
+      setNewShopId((prev) => prev || allShops[0].id);
+    }
+  }, [selectedShopId, allShops]);
 
   const handleAddSubAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,6 +174,7 @@ export default function TeamAndShopPage() {
           mobile: newMobile,
           password: newPassword,
           role: newRole,
+          ...(newShopId ? { shopId: newShopId } : {}),
         }),
       });
       const data = await res.json();
@@ -159,6 +188,7 @@ export default function TeamAndShopPage() {
       setNewRole("SUB_ADMIN");
       showToast(`${getRoleDisplayName(newRole)} created successfully!`);
       fetchData();
+      refreshShops();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to create Sub-Admin");
     } finally {
@@ -287,6 +317,7 @@ export default function TeamAndShopPage() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(selectedShopId !== "all" ? { shopId: selectedShopId } : {}),
           name: shopName,
           address: shopAddress,
           city: shopCity,
@@ -302,6 +333,8 @@ export default function TeamAndShopPage() {
       setShop(data.shop);
       setShowShopModal(false);
       showToast("Shop profile updated!");
+      fetchData();
+      refreshShops();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to save shop details");
     } finally {
@@ -352,13 +385,16 @@ export default function TeamAndShopPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => setShowAddModal(true)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow-sm transition cursor-pointer"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Add Admin</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <SuperAdminShopSelector />
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow-sm transition cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Add Admin</span>
+          </button>
+        </div>
       </div>
 
       {/* Alerts */}
@@ -376,6 +412,89 @@ export default function TeamAndShopPage() {
         </div>
       )}
 
+      {/* All Registered Shops Overview (when All Shops selected) OR Selected Shop Profile */}
+      {selectedShopId === "all" && allShops.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                <Store className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  All Registered Shops ({allShops.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Click any shop or choose it from the Shop dropdown to view its sales, customers, inventory &amp; data.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/admin/dashboard"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>All Shops Dashboard</span>
+              </Link>
+              <Link
+                href="/admin/orders"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>All Sales</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {allShops.map((s) => (
+              <div
+                key={s.id}
+                className="border border-slate-200 rounded-xl p-4 hover:border-indigo-300 hover:bg-indigo-50/20 transition flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-bold text-slate-900 text-sm">{s.name}</h3>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 shrink-0">
+                      {s._count?.orders ?? 0} bills
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {[s.city, s.state].filter(Boolean).join(", ") || s.address}
+                  </p>
+                  <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+                    Ph: {s.mobile} {s.gstin ? `• GSTIN: ${s.gstin}` : ""}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 text-[11px]">
+                  <span className="text-slate-500 font-medium">
+                    {s._count?.products ?? 0} products • {s._count?.admins ?? 0} staff
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedShopId(s.id)}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition cursor-pointer"
+                    >
+                      Select Shop
+                    </button>
+                    <Link
+                      href="/admin/orders"
+                      onClick={() => setSelectedShopId(s.id)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition"
+                    >
+                      Sales
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Shop Profile Card */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-2xs">
         <div className="flex items-start justify-between gap-4 mb-4">
@@ -388,18 +507,40 @@ export default function TeamAndShopPage() {
                 {shop?.name || "Shop Profile Not Configured"}
               </h2>
               <p className="text-xs text-slate-500">
-                Registered Store Details
+                {selectedShopId !== "all"
+                  ? "Selected Shop Details"
+                  : "Primary Store Details"}
               </p>
             </div>
           </div>
 
-          <button
-            onClick={openShopModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            <span>{shop ? "Edit Shop" : "Setup Shop"}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {selectedShopId !== "all" && (
+              <>
+                <Link
+                  href="/admin/dashboard"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 transition"
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Shop Dashboard</span>
+                </Link>
+                <Link
+                  href="/admin/orders"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span>Shop Sales</span>
+                </Link>
+              </>
+            )}
+            <button
+              onClick={openShopModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>{shop ? "Edit Shop" : "Setup Shop"}</span>
+            </button>
+          </div>
         </div>
 
         {shop ? (
@@ -750,6 +891,25 @@ export default function TeamAndShopPage() {
                   <option value="ADMIN">Shop Admin (Full Shop Access)</option>
                 </select>
               </div>
+              {allShops.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Assign Shop *
+                  </label>
+                  <select
+                    value={newShopId}
+                    onChange={(e) => setNewShopId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:border-indigo-600"
+                  >
+                    {allShops.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                        {s.city ? ` — ${s.city}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Login Password *

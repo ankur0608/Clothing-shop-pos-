@@ -25,9 +25,14 @@ import {
   Shield,
   Layers,
   Sparkles,
+  Store,
 } from "lucide-react";
 import RefreshButton from "@/components/RefreshButton";
 import { fetchWithAdminCache } from "@/lib/admin-cache";
+import {
+  SuperAdminShopSelector,
+  useSuperAdminShop,
+} from "@/components/SuperAdminShopContext";
 
 interface DashboardStats {
   period: string;
@@ -51,6 +56,7 @@ interface DashboardStats {
     needingAttention: {
       id: string;
       productName: string;
+      shopName?: string | null;
       size: string;
       color: string;
       sku: string;
@@ -80,6 +86,7 @@ interface DashboardStats {
     id: string;
     orderNumber: string;
     customerName: string;
+    shopName?: string | null;
     totalAmount: number;
     paymentMethod: string;
     isDue: boolean;
@@ -95,6 +102,7 @@ interface DashboardStats {
 }
 
 export default function AdminDashboardPage() {
+  const { isSuperAdmin, selectedShopId, selectedShop } = useSuperAdminShop();
   const [period, setPeriod] = useState<string>("today");
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -102,10 +110,15 @@ export default function AdminDashboardPage() {
   const fetchStats = async (selectedPeriod: string, force = false) => {
     try {
       setLoading(true);
+      const params = new URLSearchParams({ period: selectedPeriod });
+      if (isSuperAdmin && selectedShopId) {
+        params.set("shopId", selectedShopId);
+      }
+      const cacheScope = isSuperAdmin ? `shop:${selectedShopId}` : "tenant";
       const data = await fetchWithAdminCache<DashboardStats>(
-        `dashboard:${selectedPeriod}`,
+        `dashboard:${cacheScope}:${selectedPeriod}`,
         async () => {
-          const res = await fetch(`/api/admin/dashboard/stats?period=${selectedPeriod}`);
+          const res = await fetch(`/api/admin/dashboard/stats?${params.toString()}`);
           const json = await res.json();
           if (!res.ok) throw new Error(json.error || "Failed to fetch dashboard stats");
           return json;
@@ -122,7 +135,7 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     fetchStats(period);
-  }, [period]);
+  }, [period, selectedShopId]);
 
   const periods = [
     { key: "today", label: "Today" },
@@ -151,22 +164,33 @@ export default function AdminDashboardPage() {
             <span>Store Intelligence & Management</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
-            Store Overview 👋
+            {isSuperAdmin
+              ? selectedShop
+                ? `${selectedShop.name} · Sales & Data`
+                : "All Shops · Sales & Data Overview"
+              : "Store Overview 👋"}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Understand today&apos;s business, spot inventory shortages, and streamline daily counter operations.
+            {isSuperAdmin
+              ? selectedShop
+                ? `Viewing sales, stock, bills, and performance for ${selectedShop.name}.`
+                : "Viewing combined sales, revenue, bills, and inventory across all registered shops."
+              : "Understand today's business, spot inventory shortages, and streamline daily counter operations."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+          <SuperAdminShopSelector />
           <RefreshButton onClick={() => fetchStats(period, true)} loading={loading} />
-          <Link
-            href="/admin/pos"
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-100 transition"
-          >
-            <ScanLine className="w-4 h-4 shrink-0" />
-            <span>+ New Bill</span>
-          </Link>
+          {!isSuperAdmin && (
+            <Link
+              href="/admin/pos"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-100 transition"
+            >
+              <ScanLine className="w-4 h-4 shrink-0" />
+              <span>+ New Bill</span>
+            </Link>
+          )}
           <Link
             href="/admin/returns"
             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs sm:text-sm font-semibold transition"
@@ -570,6 +594,12 @@ export default function AdminDashboardPage() {
                         <span className="text-[10px] text-slate-400">
                           {item.size} / {item.color}
                         </span>
+                        {isSuperAdmin && item.shopName && (
+                          <span className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-semibold text-indigo-600">
+                            <Store className="w-2.5 h-2.5" />
+                            {item.shopName}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3.5 py-2.5 text-center">
                         <span
@@ -696,6 +726,11 @@ export default function AdminDashboardPage() {
                     <tr key={bill.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="px-3.5 py-2.5 font-mono font-bold text-indigo-700 whitespace-nowrap">
                         {bill.orderNumber}
+                        {isSuperAdmin && bill.shopName && (
+                          <span className="block font-sans text-[10px] font-semibold text-slate-500">
+                            {bill.shopName}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3.5 py-2.5 font-medium text-slate-800 whitespace-nowrap">
                         {bill.customerName}

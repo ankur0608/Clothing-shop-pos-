@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApprovedShopSession } from "@/lib/auth";
+import { requireApprovedShopSession, resolveShopScope } from "@/lib/auth";
 
 export async function GET(
   req: NextRequest,
@@ -20,12 +20,15 @@ export async function GET(
       );
     }
 
-    const shopId = session.admin.shopId || "__no_shop__";
+    const { shopFilter } = resolveShopScope(session, null);
     const product = await prisma.product.findFirst({
-      where: { id, shopId },
+      where: { id, ...shopFilter },
       include: {
         variants: {
           orderBy: [{ color: "asc" }, { size: "asc" }],
+        },
+        shop: {
+          select: { id: true, name: true },
         },
       },
     });
@@ -55,13 +58,17 @@ export async function PATCH(
     }
 
     const { id } = await params;
-    const shopId = session.admin.shopId;
-    if (!shopId) {
-      return NextResponse.json({ error: "No shop assigned to your account." }, { status: 400 });
+    const { shopFilter, errorResponse: scopeError } = resolveShopScope(
+      session,
+      null,
+      { requireShopForTenant: true }
+    );
+    if (scopeError) {
+      return scopeError;
     }
 
     const existingProduct = await prisma.product.findFirst({
-      where: { id, shopId },
+      where: { id, ...shopFilter },
       select: { id: true },
     });
     if (!existingProduct) {
@@ -199,9 +206,13 @@ export async function DELETE(
     }
 
     const { id } = await params;
-    const shopId = session.admin.shopId;
-    if (!shopId) {
-      return NextResponse.json({ error: "No shop assigned to your account." }, { status: 400 });
+    const { shopFilter, errorResponse: scopeError } = resolveShopScope(
+      session,
+      null,
+      { requireShopForTenant: true }
+    );
+    if (scopeError) {
+      return scopeError;
     }
     if (!prisma?.product) {
       return NextResponse.json(
@@ -210,7 +221,7 @@ export async function DELETE(
       );
     }
     const existingProduct = await prisma.product.findFirst({
-      where: { id, shopId },
+      where: { id, ...shopFilter },
       select: { id: true },
     });
     if (!existingProduct) {

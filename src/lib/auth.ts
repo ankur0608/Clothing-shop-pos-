@@ -125,3 +125,69 @@ export async function requireApprovedShopSession() {
 
   return { session, errorResponse: null };
 }
+
+export interface ShopScopeResult {
+  isSuperAdmin: boolean;
+  shopId: string | null;
+  shopFilter: { shopId?: string };
+  errorResponse: NextResponse | null;
+}
+
+/**
+ * Resolves which shop(s) the current authenticated admin may read.
+ * - SUPER_ADMIN: can pass `requestedShopId` ("all" or empty => all shops; specific id => that shop).
+ * - ADMIN / SUB_ADMIN: strictly locked to their own assigned `session.admin.shopId`.
+ */
+export function resolveShopScope(
+  session: NonNullable<Awaited<ReturnType<typeof getAdminSession>>>,
+  requestedShopId?: string | null,
+  options?: { requireShopForTenant?: boolean }
+): ShopScopeResult {
+  const isSuperAdmin = session.admin.role === "SUPER_ADMIN";
+
+  if (isSuperAdmin) {
+    const clean = requestedShopId?.trim();
+    if (!clean || clean === "all") {
+      return {
+        isSuperAdmin: true,
+        shopId: null,
+        shopFilter: {},
+        errorResponse: null,
+      };
+    }
+    return {
+      isSuperAdmin: true,
+      shopId: clean,
+      shopFilter: { shopId: clean },
+      errorResponse: null,
+    };
+  }
+
+  const tenantShopId = session.admin.shopId;
+  if (!tenantShopId) {
+    if (options?.requireShopForTenant) {
+      return {
+        isSuperAdmin: false,
+        shopId: null,
+        shopFilter: { shopId: "__no_shop__" },
+        errorResponse: NextResponse.json(
+          { error: "No shop assigned to your account." },
+          { status: 400 }
+        ),
+      };
+    }
+    return {
+      isSuperAdmin: false,
+      shopId: "__no_shop__",
+      shopFilter: { shopId: "__no_shop__" },
+      errorResponse: null,
+    };
+  }
+
+  return {
+    isSuperAdmin: false,
+    shopId: tenantShopId,
+    shopFilter: { shopId: tenantShopId },
+    errorResponse: null,
+  };
+}

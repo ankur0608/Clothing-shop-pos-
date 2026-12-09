@@ -26,9 +26,14 @@ import {
   ArrowLeftRight,
   ChevronLeft,
   ChevronRight,
+  Store,
 } from "lucide-react";
 import RefreshButton from "@/components/RefreshButton";
 import { fetchWithAdminCache, invalidateAdminCache } from "@/lib/admin-cache";
+import {
+  SuperAdminShopSelector,
+  useSuperAdminShop,
+} from "@/components/SuperAdminShopContext";
 
 interface OrderItem {
   id: string;
@@ -75,6 +80,10 @@ interface ReturnRecord {
   condition: string;
   reason?: string;
   createdAt: string;
+  shop?: {
+    id: string;
+    name: string;
+  } | null;
   order?: {
     orderNumber: string;
     customerName: string;
@@ -85,6 +94,7 @@ interface ReturnRecord {
 }
 
 export default function ReturnsExchangesPage() {
+  const { isSuperAdmin, selectedShopId } = useSuperAdminShop();
   const [orders, setOrders] = useState<Order[]>([]);
   const [returnsList, setReturnsList] = useState<ReturnRecord[]>([]);
   const [stats, setStats] = useState({
@@ -133,10 +143,15 @@ export default function ReturnsExchangesPage() {
   const fetchOrders = async (force = false) => {
     try {
       setLoadingOrders(true);
+      const params = new URLSearchParams({ limit: "100" });
+      if (isSuperAdmin && selectedShopId) {
+        params.set("shopId", selectedShopId);
+      }
+      const cacheScope = isSuperAdmin ? `shop:${selectedShopId}` : "tenant";
       const list = await fetchWithAdminCache<Order[]>(
-        "returns:orders",
+        `returns:orders:${cacheScope}`,
         async () => {
-          const res = await fetch("/api/admin/orders?limit=100");
+          const res = await fetch(`/api/admin/orders?${params.toString()}`);
           const data = await res.json();
           return res.ok && Array.isArray(data.orders) ? data.orders : [];
         },
@@ -157,11 +172,15 @@ export default function ReturnsExchangesPage() {
       const params = new URLSearchParams();
       if (historySearch) params.set("search", historySearch);
       if (historyCondition) params.set("condition", historyCondition);
+      if (isSuperAdmin && selectedShopId) {
+        params.set("shopId", selectedShopId);
+      }
       params.set("page", String(targetPage));
       params.set("limit", "20");
       const queryStr = params.toString();
+      const cacheScope = isSuperAdmin ? `shop:${selectedShopId}` : "tenant";
       const data = await fetchWithAdminCache<any>(
-        `returns:list:${queryStr}`,
+        `returns:list:${cacheScope}:${queryStr}`,
         async () => {
           const res = await fetch(`/api/admin/returns?${queryStr}`);
           const json = await res.json();
@@ -187,14 +206,14 @@ export default function ReturnsExchangesPage() {
   };
 
   useEffect(() => {
+    setSelectedOrder(null);
     fetchOrders();
-    fetchReturns(1);
-  }, []);
+  }, [selectedShopId]);
 
   useEffect(() => {
     setReturnPage(1);
     fetchReturns(1);
-  }, [historyCondition]);
+  }, [historyCondition, selectedShopId]);
 
   const handleReturnPageChange = (newPage: number) => {
     setReturnPage(newPage);
@@ -328,6 +347,7 @@ export default function ReturnsExchangesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <SuperAdminShopSelector />
           <RefreshButton
             onClick={() => {
               fetchOrders(true);
@@ -335,13 +355,15 @@ export default function ReturnsExchangesPage() {
             }}
             loading={loadingOrders || loadingReturns}
           />
-          <Link
-            href="/admin/pos"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-100 transition"
-          >
-            <ScanLine className="w-4 h-4" />
-            <span>POS Billing</span>
-          </Link>
+          {!isSuperAdmin && (
+            <Link
+              href="/admin/pos"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-indigo-100 transition"
+            >
+              <ScanLine className="w-4 h-4" />
+              <span>POS Billing</span>
+            </Link>
+          )}
           <Link
             href="/admin/orders"
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-semibold transition"
@@ -823,6 +845,7 @@ export default function ReturnsExchangesPage() {
                   <thead className="bg-slate-50 text-slate-600 uppercase text-[10px] sm:text-[11px] font-bold border-b border-slate-200">
                     <tr>
                       <th className="px-4 py-3">Return #</th>
+                      {isSuperAdmin && <th className="px-4 py-3">Shop</th>}
                       <th className="px-4 py-3">Original Bill</th>
                       <th className="px-4 py-3">Garment Item</th>
                       <th className="px-4 py-3 text-center">Qty</th>
@@ -840,6 +863,14 @@ export default function ReturnsExchangesPage() {
                         <td className="px-4 py-3 font-mono font-bold text-rose-700 whitespace-nowrap">
                           {ret.returnNumber}
                         </td>
+                        {isSuperAdmin && (
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[11px] font-semibold">
+                              <Store className="w-3 h-3 shrink-0" />
+                              <span>{ret.shop?.name || "—"}</span>
+                            </span>
+                          </td>
+                        )}
                         <td className="px-4 py-3 font-mono text-xs text-slate-600 whitespace-nowrap">
                           {ret.order?.orderNumber || "Original Order"}
                         </td>

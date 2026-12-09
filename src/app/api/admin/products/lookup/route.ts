@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireApprovedShopSession } from "@/lib/auth";
+import { requireApprovedShopSession, resolveShopScope } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,7 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const code = searchParams.get("code")?.trim();
+    const requestedShopId = searchParams.get("shopId");
 
     if (!code) {
       return NextResponse.json(
@@ -21,13 +22,13 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const shopId = session.admin.shopId || "__no_shop__";
+    const { shopFilter } = resolveShopScope(session, requestedShopId);
 
     // 1. Try finding by variant barcode or variant SKU
     const matchedVariant = await prisma.productVariant.findFirst({
       where: {
         OR: [{ barcode: code }, { sku: code }],
-        product: { shopId },
+        ...(shopFilter.shopId ? { product: { shopId: shopFilter.shopId } } : {}),
       },
       include: {
         product: {
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
     // 2. Try finding by product barcode or product SKU
     const matchedProduct = await prisma.product.findFirst({
       where: {
-        shopId,
+        ...shopFilter,
         OR: [{ barcode: code }, { sku: code }],
       },
       include: {

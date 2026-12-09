@@ -15,6 +15,10 @@ import {
 import BarcodeRenderer from "@/components/BarcodeRenderer";
 import RefreshButton from "@/components/RefreshButton";
 import { fetchWithAdminCache } from "@/lib/admin-cache";
+import {
+  SuperAdminShopSelector,
+  useSuperAdminShop,
+} from "@/components/SuperAdminShopContext";
 
 interface VariantItem {
   id: string;
@@ -50,6 +54,7 @@ interface Product {
 }
 
 export default function BarcodeLabelsPage() {
+  const { isSuperAdmin, selectedShopId } = useSuperAdminShop();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -73,10 +78,18 @@ export default function BarcodeLabelsPage() {
   const fetchProducts = async (force = false) => {
     try {
       setLoading(true);
+      const params = new URLSearchParams();
+      if (isSuperAdmin && selectedShopId) {
+        params.set("shopId", selectedShopId);
+      }
+      const queryStr = params.toString();
+      const cacheScope = isSuperAdmin ? `shop:${selectedShopId}` : "tenant";
       const list = await fetchWithAdminCache<Product[]>(
-        "barcodes:products",
+        `barcodes:products:${cacheScope}`,
         async () => {
-          const res = await fetch("/api/admin/products");
+          const res = await fetch(
+            `/api/admin/products${queryStr ? `?${queryStr}` : ""}`
+          );
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Failed to load products");
           return Array.isArray(data.products) ? data.products : [];
@@ -93,7 +106,7 @@ export default function BarcodeLabelsPage() {
 
   useEffect(() => {
     fetchProducts();
-  }, []);
+  }, [selectedShopId]);
 
   // Flatten all variants
   const allVariants = useMemo<VariantItem[]>(() => {
@@ -339,6 +352,7 @@ export default function BarcodeLabelsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <SuperAdminShopSelector />
           <RefreshButton onClick={() => fetchProducts(true)} loading={loading} />
           <Link
             href="/admin/products/new"
